@@ -394,12 +394,22 @@ ApplyMetaAutoScale <- function(apply = "true") {
 PerformBatchCorrection <- function(){
     inmex.meta <- ov_qs_read("inmex_meta.qs")
 
+    # ComBat is given the sample groups, so a difference between the groups is not removed as batch; when every study holds
+    # one group only (or every group sits in one study) it cannot tell the study from the groups and is not run.
+    reading <- .batch.group.reading(inmex.meta$cls.lbl, inmex.meta$data.lbl)
+    msgSet <- readSet(msgSet, "msgSet")
+    if(reading$kind == "confounded"){
+        msgSet$current.msg <- paste("ComBat was not applied.", reading$sentence)
+        saveSet(msgSet, "msgSet")
+        return(invisible(0))
+    }
+
     bridge_in <- ov_bridge_file("in")
     bridge_out <- sub("_in.qs2", "_out.qs2", bridge_in)
     ov_qs_save(list(
       data = inmex.meta$data,
       data.lbl = inmex.meta$data.lbl,
-      cls.lbl = inmex.meta$cls.lbl
+      mod = reading$mod
     ), bridge_in, preset = "fast")
     on.exit(unlink(c(bridge_in, bridge_out)), add = TRUE)
 
@@ -408,12 +418,7 @@ PerformBatchCorrection <- function(){
         setwd(wd)
         require(sva)
         input <- ov_qs_read(bridge_in)
-        dat <- input$data
-        data.lbl <- input$data.lbl
-        cls.lbl <- input$cls.lbl
-        pheno <- data.frame(cbind(cls.lbl, data.lbl))
-        modcombat <- model.matrix(~1, data = pheno)
-        result <- ComBat(dat = dat, batch = data.lbl, mod = modcombat,
+        result <- ComBat(dat = input$data, batch = input$data.lbl, mod = input$mod,
                          par.prior = TRUE, prior.plots = FALSE)
         ov_qs_save(result, bridge_out, preset = "fast")
       },
@@ -426,6 +431,10 @@ PerformBatchCorrection <- function(){
     inmex.meta$data <- corrected_data
     ov_qs_save(inmex.meta, "inmex_meta.qs")
     .finalizeBatchCorrection();
+    msgSet$current.msg <- paste0("ComBat was applied with the sample groups kept in the model. ", reading$sentence,
+        if(nzchar(reading$sentence)) " " else "",
+        "The corrected table is for plots and export; each study is tested on its own values.")
+    saveSet(msgSet, "msgSet")
     return(dataSets);
 }
 

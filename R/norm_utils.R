@@ -794,6 +794,45 @@ morlog_micro_run <- function(expr_field = "expr", norm_field = "norm") {
   return(1L)
 }
 
+# How the sample groups sit in the batches: whether the comparison can be kept while a batch is removed.
+# The same reading as the Assistant's sample-sheet check (a batch that holds one group only; Cramer's V; the samples that share
+# a batch with another group), made on the samples that are not QCs. Returns
+#   kind      "none" (no groups to keep), "ok", "partial" (a batch holds one group only) or "confounded" (cannot be told apart)
+#   sentence  what was found, in one plain sentence ("" when ok or none)
+#   mod       the model ComBat is given, so the groups are not removed as batch
+.batch.group.reading <- function(group, batch){
+  group <- as.character(group); batch <- as.character(batch);
+  none <- list(kind = "none", sentence = "", mod = matrix(1, nrow = length(group), ncol = 1, dimnames = list(NULL, "(Intercept)")));
+  if (length(group) != length(batch) || length(group) < 4) return(none);
+  use <- !is.na(group) & !is.na(batch) & !grepl("QC", group);
+  g <- group[use]; b <- batch[use];
+  # a class with about as many levels as samples is a sample label, not a comparison
+  if (length(unique(g)) < 2 || length(unique(g)) > length(g) / 2 || length(unique(b)) < 2) return(none);
+  mod <- stats::model.matrix(~ factor(ifelse(is.na(group), "missing", group)));
+  tb <- table(b, g);
+  R <- nrow(tb); C <- ncol(tb); n <- sum(tb);
+  expected <- outer(rowSums(tb), colSums(tb)) / n;
+  v <- sqrt(max(0, sum((tb - expected)^2 / expected) / (n * (min(R, C) - 1))));
+  batch.one.group <- rowSums(tb > 0) == 1;          # a batch that holds one group only
+  group.one.batch <- colSums(tb > 0) == 1;          # a group that sits in one batch only
+  shared <- sapply(seq_len(C), function(k) sum(tb[rowSums(tb > 0) > 1, k]));   # samples of a group that share a batch with another group
+  say <- function(what, kind) list(kind = kind, mod = mod, sentence = what);
+  if (all(batch.one.group) || all(group.one.batch) || v >= 0.9)
+    return(say(paste0("The batches and the sample groups are tied together (Cramer's V ", sprintf("%.2f", v), "): ",
+                      if (all(batch.one.group)) "every batch holds one group only" else "every group sits in one batch only",
+                      ", so a correction cannot tell the batch from the groups and would remove the comparison with it."), "confounded"));
+  if (min(shared) < 2)
+    return(say(paste0("Only ", min(shared), " sample of group ", colnames(tb)[which.min(shared)],
+                      " shares a batch with another group, so the batch cannot be told from the groups."), "confounded"));
+  if (any(batch.one.group & rowSums(tb) >= 2))
+    return(say(paste0("Batch ", paste(rownames(tb)[batch.one.group & rowSums(tb) >= 2], collapse = ", "),
+                      " holds one group only, so the correction leans on the batches that hold both."), "partial"));
+  if (v >= 0.5)
+    return(say(paste0("The sample groups are unevenly spread over the batches (Cramer's V ", sprintf("%.2f", v),
+                      "), so the correction leans on the samples that share a batch with another group."), "partial"));
+  say("", "ok");
+}
+
 #' Perform batch correction using ComBat
 #' @description Apply batch correction to normalized data for single dataset
 #' @param dataName Name of the dataset
@@ -965,7 +1004,16 @@ ValidateBatchVariable <- function(dataName, batchVar) {
   return(1);
 }
 
-PerformExpressBatchCorrection <- function(dataName, batchVar) {
+#' Perform batch correction on one dataset
+#' @description ComBat with the sample groups in its model, so a difference between the groups is not removed as batch.
+#' The corrected table is for plots and export; to test differences between the groups, use the table before the correction
+#' with the batch in the model. When every batch holds one group only (or every group sits in one batch) the correction
+#' is refused: it could not tell the batch from the groups.
+#' @param dataName Name of the dataset
+#' @param batchVar Name of the metadata column representing the batch
+#' @param groupVar Name of the metadata column of the groups to keep; by default the analysis variable of the dataset, when it has one
+#' @export
+PerformExpressBatchCorrection <- function(dataName, batchVar, groupVar = NULL) {
   qsfile <- gsub("\\.csv$|\\.txt$", ".qs", dataName)
   dataSet <- ov_qs_read(qsfile)
 
@@ -985,9 +1033,16 @@ PerformExpressBatchCorrection <- function(dataName, batchVar) {
   if (any(is.na(batch))) stop("Batch variable has NA values for some samples")
   if (length(unique(batch)) < 2) stop("Batch variable must have at least 2 different levels")
 
-    bridge_in <- ov_bridge_file("in")
+  if (is.null(groupVar) && !is.null(dataSet$analysis.var) && dataSet$analysis.var %in% colnames(meta.info)) groupVar <- dataSet$analysis.var
+  if (identical(groupVar, batchVar)) groupVar <- NULL
+  group <- if (!is.null(groupVar) && groupVar %in% colnames(meta.info)) as.character(meta.info[[groupVar]]) else rep(NA_character_, length(batch))
+  reading <- .batch.group.reading(group, batch)
+  if (reading$kind == "confounded") stop(paste(reading$sentence, "No correction was made."))
+  protected <- if (reading$kind %in% c("ok", "partial")) groupVar else NULL
+
+  bridge_in <- ov_bridge_file("in")
   bridge_out <- sub("_in.qs2", "_out.qs2", bridge_in)
-  ov_qs_save(list(data = data, batch = batch), bridge_in, preset = "fast")
+  ov_qs_save(list(data = data, batch = batch, mod = reading$mod), bridge_in, preset = "fast")
   on.exit(unlink(c(bridge_in, bridge_out)), add = TRUE)
 
   run_func_via_microservice(
@@ -997,8 +1052,7 @@ PerformExpressBatchCorrection <- function(dataName, batchVar) {
       input <- ov_qs_read(bridge_in)
       data <- input$data
       batch <- input$batch
-      mod <- model.matrix(~1, data = data.frame(sample = colnames(data)))
-      data.corrected <- ComBat(dat = data, batch = batch, mod = mod,
+      data.corrected <- ComBat(dat = data, batch = batch, mod = input$mod,
                                par.prior = TRUE, prior.plots = FALSE)
       result <- list(
         data.norm = data.corrected,
@@ -1015,11 +1069,11 @@ PerformExpressBatchCorrection <- function(dataName, batchVar) {
 
   dataSet$data.norm <- result$data.norm
   .finalize.express.batch.result(dataName, dataSet, batchVar,
-                                 result$numBatches, result$maxAbsDelta)
+                                 result$numBatches, result$maxAbsDelta, protected, reading$sentence)
   return(1)
 }
 
-.finalize.express.batch.result <- function(dataName, dataSet, batchVar, numBatches, maxAbsDelta) {
+.finalize.express.batch.result <- function(dataName, dataSet, batchVar, numBatches, maxAbsDelta, protected = NULL, reading = "") {
   print("BATCH CORRECTION FINALIZE: Starting")
 
   if (!is.null(maxAbsDelta)) {
@@ -1042,7 +1096,10 @@ PerformExpressBatchCorrection <- function(dataName, batchVar) {
   # Update message
   msgSet <- readSet(msgSet, "msgSet")
   msgSet$current.msg <- paste0("Batch correction applied using variable: ", batchVar,
-                               ". Adjusted for ", numBatches, " batches.")
+                               ". Adjusted for ", numBatches, " batches",
+                               if (!is.null(protected)) paste0(", with the groups of ", protected, " kept in the model") else ", with no groups to keep",
+                               ". ", reading, if (nzchar(reading)) " " else "",
+                               "The corrected table is for plots and export. To test differences between groups, use the table before the correction with the batch in the model.")
   saveSet(msgSet, "msgSet")
   print(paste("BATCH CORRECTION FINALIZE:", msgSet$current.msg))
   print(paste("BATCH CORRECTION FINALIZE: Done (", numBatches, " batches )"))
