@@ -1001,14 +1001,20 @@ PerformLimmaDE<-function(dataName="", grps, p.lvl, fc.lvl=NULL){
 
 # perfor differential analysis for array/RNA seq data
 # for two groups only (used for meta-analysis)
-PerformLimma<-function(data, group){
+# With a study, the study is a term of the model (group + study), for data merged from several studies.
+PerformLimma<-function(data, group, study = NULL){
   #print(identical(colnames(data), group))
   #print(colnames(data))
   #print(group)
 
   #print("limma");
   require(limma);
-  design <- model.matrix(~-1 + group);
+  if(is.null(study) || nlevels(factor(study)) < 2){
+    design <- model.matrix(~-1 + group);
+  }else{
+    study <- factor(study);
+    design <- model.matrix(~-1 + group + study);
+  }
   fit <- lmFit(data, design);
   
   grps.cmp <- paste("group", levels(group)[2], " - ", "group", levels(group)[1], sep="");

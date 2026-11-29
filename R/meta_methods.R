@@ -653,8 +653,24 @@ PerformMetaMerge<-function(BHth=0.05){
   # prepare for meta-stats
   # calculate sig genes for individual analysis
   shared.names <- rownames(inmex.meta$data);
-  
-  res.limma <- PerformLimma(inmex.meta$data, as.factor(inmex.meta$cls.lbl));
+
+  # The merged table is tested as it was measured, with the study as a term of the model (group + study): the table ComBat
+  # corrected (and auto-scaled) is for plots and export, and testing it as if it were measured leaves the study out of the model.
+  test.data <- inmex.meta$data;
+  if(file.exists("inmex.meta.orig.qs")){
+    orig <- ov_qs_read("inmex.meta.orig.qs");
+    if(all(rownames(test.data) %in% rownames(orig$data)) && all(colnames(test.data) %in% colnames(orig$data)))
+      test.data <- orig$data[rownames(test.data), colnames(test.data), drop=FALSE];
+  }
+  group <- as.factor(inmex.meta$cls.lbl);
+  reading <- .batch.group.reading(group, inmex.meta$data.lbl);
+  msgSet <- readSet(msgSet, "msgSet");
+  if(reading$kind == "confounded"){
+    msgSet$current.msg <- paste("Direct merging was not run, because the study cannot be adjusted for.", reading$sentence);
+    saveSet(msgSet, "msgSet");
+    return(0);
+  }
+  res.limma <- PerformLimma(test.data, group, inmex.meta$data.lbl);
   res.all <- GetLimmaResTable(res.limma$fit.obj);
   
   ord.inx <- order(res.all$adj.P.Val, decreasing=F);
@@ -673,6 +689,13 @@ PerformMetaMerge<-function(BHth=0.05){
 
   saveSet(res[[1]], "paramSet");
   saveSet(res[[2]], "analSet");
+
+  msgSet <- readSet(msgSet, "msgSet");
+  msgSet$current.msg <- paste0("Direct merging tested the merged table as it was measured, before any batch correction",
+      if(nlevels(factor(inmex.meta$data.lbl)) > 1) ", with the study as a term of the model (group + study)" else "", ". ",
+      reading$sentence, if(nzchar(reading$sentence)) " " else "",
+      if(isTRUE(paramSet$performedBatch)) "The batch-corrected table is for plots and export, not for this test." else "");
+  saveSet(msgSet, "msgSet");
 
   return(saveSet(res[[2]], "analSet", length(sig.inx)));
 }
