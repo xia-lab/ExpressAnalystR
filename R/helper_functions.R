@@ -214,9 +214,10 @@ GetMetaInfo <- function(dataName=""){
   return(metaNms);
 }
 
-GetExpressResultGeneSymbols<-function(){
+GetExpressResultGeneSymbols<-function(dataName=""){
   analSet <- readSet(analSet, "analSet");
-  return(analSet$comp.genes.symbols);
+  # the labels of the rows comp.res has now, by id (.rowLabels): never the stored order, which a re-sort leaves behind
+  return(.rowLabels(analSet$comp.genes.symbols, rownames(readDataset(dataName)$comp.res)));
 }
 
 GetExpressResultGeneIDLinks <- function(dataName=""){
@@ -322,7 +323,7 @@ GetExpressResultMatrix <- function(dataName = "", inxt) {
     }
 
     ## comp.res is already ordered (sig first, then by p-value) from the DE analysis.
-    ## No re-sorting needed — re-sorting would desync comp.res from comp.genes.symbols.
+    ## (the labels are keyed by row id, .keyByRow / .rowLabels, so an order here cannot separate a row from its name)
 
     ## --- now extract the column(s) for the return value -------
     if (dataSet$de.method %in% c("limma", "edger", "deseq2", "wtt")) {

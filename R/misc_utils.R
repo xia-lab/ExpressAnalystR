@@ -1514,3 +1514,31 @@ GetNetsNameString <- function(){
   if(!exists("net.stats", envir = .GlobalEnv, inherits = FALSE)) return("");
   paste(rownames(net.stats), collapse="||");
 }
+
+# A ROW'S LABEL IS KEYED BY ITS ROW'S ID, NEVER BY ITS POSITION. A result table is re-sorted after its labels are made (by the adjusted p-value, the
+# significant rows first, a new comparison...), and a label vector kept by position then names another row: the DE table showed one gene's or site's
+# name next to another's ID and link. A label vector is stored with .keyByRow and read with .rowLabels for the rows the table has NOW, so no re-sort,
+# present or future, can separate a name from its row.
+.keyByRow <- function(labels, ids) {
+  labels <- as.character(labels); ids <- as.character(ids)
+  if (length(labels) != length(ids)) {   # labels that cannot be matched to rows: each row is labelled with its ID, never with a guess
+    message(".keyByRow: ", length(labels), " labels for ", length(ids), " rows; the rows are labelled with their IDs")
+    labels <- ids
+  }
+  names(labels) <- ids
+  labels
+}
+# The labels of these rows, in this order. A row the labels do not know is labelled with its ID; an unkeyed vector (a project saved before labels
+# were keyed) is used as it is only when it has one label per row.
+.rowLabels <- function(labels, ids) {
+  ids <- as.character(ids)
+  if (is.null(labels) || length(labels) == 0) return(ids)
+  if (!is.null(names(labels))) {
+    out <- unname(as.character(labels[ids]))
+    unknown <- !(ids %in% names(labels))
+    out[unknown] <- ids[unknown]
+    return(out)
+  }
+  if (length(labels) == length(ids)) return(as.character(labels))
+  ids
+}

@@ -230,9 +230,9 @@ if (has.list) {
     fast.write(signif(resTable,5), file=filename);
   }
   if(is.null(gene.anot)){
-    analSet$comp.genes.symbols <- rownames(dataSet$comp.res); # use the id provided
+    analSet$comp.genes.symbols <- .keyByRow(rownames(dataSet$comp.res), rownames(dataSet$comp.res)); # use the id provided
   }else{
-    analSet$comp.genes.symbols <- gene.anot$symbol;
+    analSet$comp.genes.symbols <- .keyByRow(gene.anot$symbol, rownames(dataSet$comp.res));
   }
   dataSet$cls.stat <- cls;
   dataSet$meta.stat <- meta.info;
@@ -511,8 +511,8 @@ dataSet$comp.res <- rbind(resTable, other)
     write.csv(export_tbl,
               file = output_file, row.names = FALSE)
 
-  # Update symbols to match final comp.res order (comp.res was re-sorted after initial annotation)
-  analSet$comp.genes.symbols <- symbol_col;
+  # the labels of the final comp.res rows, keyed by their ids (.keyByRow): read by id, they follow any later re-sort
+  analSet$comp.genes.symbols <- .keyByRow(symbol_col, gene_ids);
   analSet$sig.gene.count <- de.Num;
   saveSet(analSet, "analSet");
 
@@ -540,7 +540,7 @@ dataSet$comp.res <- rbind(resTable, other)
   # Export to Arrow for Java direct access (replaces Rserve calls)
   ExportFeatureTableArrow(
     comp_res = dataSet$comp.res,
-    symbols = analSet$comp.genes.symbols,
+    symbols = .rowLabels(analSet$comp.genes.symbols, rownames(dataSet$comp.res)),
     links = gene_links,
     sig_count = de.Num,
     filename = "express_de_res"
