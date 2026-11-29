@@ -92,6 +92,15 @@ test_that("direct merging of studies that are the groups is refused with the rea
   })
 })
 
+test_that("a study named as its file is (E-GEOD-1.txt) is a term of the model all the same", {
+  in.workdir({
+    s <- crossed.table()
+    s$study <- paste0(sub("^study", "E-GEOD-", s$study), ".txt")   # not a name makeContrasts reads as it is
+    r <- merge.once(s)
+    expect_gt(mean(r$res[seq_len(s$n.de), "logFC"]) / s$truth, 0.9)
+  })
+})
+
 test_that("PerformLimma without a study is as it was", {
   set.seed(2)
   x <- matrix(rnorm(40 * 10), 40, 10, dimnames = list(paste0("g", 1:40), paste0("s", 1:10))); g <- factor(rep(c("A", "B"), 5))
