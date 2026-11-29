@@ -795,7 +795,7 @@ morlog_micro_run <- function(expr_field = "expr", norm_field = "norm") {
 }
 
 # How the sample groups sit in the batches: whether the comparison can be kept while a batch is removed.
-# The same reading as the Assistant's sample-sheet check (a batch that holds one group only; Cramer's V; the samples that share
+# How a batch sits against the sample groups (a batch that holds one group only; Cramer's V; the samples that share
 # a batch with another group), made on the samples that are not QCs. Returns
 #   kind      "none" (no groups to keep), "ok", "partial" (a batch holds one group only) or "confounded" (cannot be told apart)
 #   sentence  what was found, in one plain sentence ("" when ok or none)
