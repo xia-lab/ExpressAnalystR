@@ -207,8 +207,13 @@ SetupMetaStats <- function(BHth=0.05, paramSet, analSet){
   #all common genes
   inmex.meta <- ov_qs_read("inmex_meta.qs");
   gene.ids <- rownames(inmex.meta$data);
-  # meta.sig genes
+  # meta.sig genes: the ones the method's own test passed (analSet$meta.mat). meta.mat.all keeps more rows than these for display: every gene
+  # direct merging tested, and for p-value combination, effect-size combination and vote counting every gene a study found significant too (the
+  # union). Its rows are not the meta set: counted as it, the overlap with the studies held genes the test did not pass.
   metade.genes <- rownames(meta.mat);
+  if(!is.null(analSet$meta.mat)){
+    metade.genes <- metade.genes[metade.genes %in% rownames(analSet$meta.mat)];
+  }
   
   # setup individual sig genes & stats
   # that overlap with meta.sig
@@ -223,9 +228,9 @@ SetupMetaStats <- function(BHth=0.05, paramSet, analSet){
     hit.inx <- which(hit.inx); # need to get around NA
     inmex.de[[i]] <- rownames(de.res)[hit.inx];
     
-    # only choose the genes that are also meta sig genes from in
+    # only choose the genes that are also in the table of the meta-analysis from in
     # individual analysis for display
-    de.res <- de.res[metade.genes, , drop=FALSE];
+    de.res <- de.res[rownames(meta.mat), , drop=FALSE];
     
     fc.mat[,i] <- de.res[,1];
     pval.mat[,i] <- de.res[,2];
@@ -293,12 +298,22 @@ SetupMetaStats <- function(BHth=0.05, paramSet, analSet){
   agree <- if("CombinedTstat" %in% colnames(meta.mat)) .metaDirectionAgreement(fc.mat, meta.mat[, "CombinedTstat"], rownames(meta.mat)) else NULL;
   dat.mat <- do.call(cbind, Filter(Negate(is.null), list(fc.mat, pval.mat, agree, meta.mat))); # R 4.5: cbind() of a data frame with a NULL fails
   dat.mat <- signif(dat.mat, 5);
+  # the table: direct merging tests every gene once, so its table is the genes that pass; the other methods keep every gene a study found
+  # significant beside them (the union), and their last column, Meta_sig, says which of the genes pass the method's own test
+  is.merge <- identical(paramSet$inmex.method, "merge");
+  in.set <- rownames(meta.mat) %in% metade.genes;
+  keep <- if(is.merge) in.set else rep(TRUE, nrow(meta.mat));
+  tbl.ids <- rownames(meta.mat)[keep];
+  dat.mat <- dat.mat[keep, , drop=FALSE];
   # save the result
   if(inmex.meta$id.type == "entrez"){ # row name gene symbols
-    metade.nms <- inmex.meta$gene.symbls[metade.genes];
-    res <- cbind(EntrezID=metade.genes, Name=metade.nms,dat.mat);
+    tbl.nms <- inmex.meta$gene.symbls[tbl.ids];
+    res <- cbind(EntrezID=tbl.ids, Name=tbl.nms,dat.mat);
   }else{
-    res <- cbind(ID=metade.genes, dat.mat);
+    res <- cbind(ID=tbl.ids, dat.mat);
+  }
+  if(!is.merge){
+    res <- cbind(res, Meta_sig=as.character(in.set));
   }
   analSet$meta.res.table <- res;
   fast.write(res, file=paste("meta_sig_genes_", paramSet$inmex.method, ".csv", sep=""), row.names=F);
