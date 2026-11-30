@@ -910,7 +910,7 @@ combinePvals <- function(pvalonesided,nrep,BHth=0.05, method) {
   
   if(method=="stouffer"){
     statpvalc=-unlist(lapply(rep(1:length(as.vector(pvalonesided[[1]])), 1), function(x) fstatmeta(x)));
-    rpvalpvalc=2*(1-pnorm(abs(statpvalc)));
+    rpvalpvalc=2*pnorm(-abs(statpvalc)); # not 2*(1-pnorm(abs(z))): that is exactly 0 beyond |z| of 8.3, and PerformPvalCombination then replaces a 0 by half the smallest p of the table
   }else{ # fisher
     data <- data.frame(pvalonesided);
     #data[data == 0] <- 1*10^-10;
