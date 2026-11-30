@@ -110,7 +110,6 @@ Volcano.Anal <- function(dataName="", fileNm="name", paired=FALSE, fcthresh=0, t
 
   inx <- 1
   #print("Prepare volcano anal");
-  limit_fc <- T; #whether limit to -10 to 10 fc
   if(anal.type == "metadata"){
     if(paramSet$selDataNm == "meta_default"){
        if(is.null(paramSet$fc.thresh)){
@@ -136,7 +135,6 @@ Volcano.Anal <- function(dataName="", fileNm="name", paired=FALSE, fcthresh=0, t
       data <- as.matrix(analSet$inmex.ind[paramSet$selDataNm][[1]])
       p.value <- data[, "Pval"]
     }
-    limit_fc <-F;
   }else{
     dataSet <- readDataset(dataName);
     data <- as.matrix(dataSet$comp.res);
@@ -192,12 +190,8 @@ Volcano.Anal <- function(dataName="", fileNm="name", paired=FALSE, fcthresh=0, t
   } else {
     fc.log <- data[, inx];
   }
-  if(limit_fc){
-    hit.maxPos <- (which(fc.log> 10) )
-    hit.maxNeg <- (which(fc.log< -10) )
-    fc.log[hit.maxPos] <- 10;
-    fc.log[hit.maxNeg] <- -10;
-  }
+  # The fold changes are kept as the test computed them: volcano.csv, the significant table and the
+  # interactive view hold the real values (a cap at +/-10 stored -10 for a protein that fell 13.6-fold).
   #fc.all <- res$fc.all;
   
   if(fcthresh != 0){
@@ -224,13 +218,6 @@ Volcano.Anal <- function(dataName="", fileNm="name", paired=FALSE, fcthresh=0, t
   ###########################
   ## for Volcano data
   ##########################
-  
-  if(paramSet$init.lib != "NA"){
-    saveSet(paramSet, "paramSet");
-    PerformVolcanoEnrichment(dataName, "enrichment_result", paramSet$init.lib, "null", "all", inx)
-    paramSet <- readSet(paramSet, "paramSet");
-    msgSet <- readSet(msgSet, "msgSet");
-  }
   
   fileName <- "volcano.csv";
   jsonNm <- "volcano.json";
@@ -266,6 +253,15 @@ Volcano.Anal <- function(dataName="", fileNm="name", paired=FALSE, fcthresh=0, t
   saveVolcanoArrow(volcano)
   analSet$volcano <- NULL  # Clear from memory, use readVolcano() to access
   saveSet(analSet, "analSet");
+
+  # The enrichment of the two sides runs once the volcano is saved: with no Significant
+  # Features step run, its sides are the volcano's own significant features (readVolcano).
+  if(paramSet$init.lib != "NA"){
+    saveSet(paramSet, "paramSet");
+    PerformVolcanoEnrichment(dataName, "enrichment_result", paramSet$init.lib, "null", "all", inx)
+    paramSet <- readSet(paramSet, "paramSet");
+    msgSet <- readSet(msgSet, "msgSet");
+  }
 
   # Get IDs (these read from volcano_data.arrow)
   sigDownIds <- GetVolcanoUpLftIDs();
@@ -542,11 +538,10 @@ PerformVolcanoEnrichment<-function(dataName="", file.nm, fun.type, IDs, type, in
   anal.type <- paramSet$anal.type;
   inx <- as.numeric(inx)
   if(anal.type == "onedata"){
-    if(dataSet$type == "array"){
-      sigmat <- dataSet$sig.mat
-    } else {
-      sigmat <- dataSet$sig.mat
-    }
+    sigmat <- dataSet$sig.mat
+    # no Significant Features step run: the volcano's own significant features (log2 FC first)
+    if(is.null(sigmat)) sigmat <- readVolcano()$sig.mat
+    if(is.null(sigmat)) stop("There are no significant features to enrich: run the Significant Features step or draw the Volcano Plot first.")
   }else{
     if(paramSet$selDataNm == "meta_default"){
       sigmat <- analSet$meta.mat
@@ -591,11 +586,10 @@ PerformVolcanoBatchEnrichment <- function(dataName="", file.nm, fun.type, IDs, i
   # prepare lib
   inx <- as.numeric(inx);
   if(anal.type == "onedata"){
-    if(dataSet$type == "array"){
-      sigmat <- dataSet$sig.mat
-    } else {
-      sigmat <- dataSet$sig.mat
-    }
+    sigmat <- dataSet$sig.mat
+    # no Significant Features step run: the volcano's own significant features (log2 FC first)
+    if(is.null(sigmat)) sigmat <- readVolcano()$sig.mat
+    if(is.null(sigmat)) stop("There are no significant features to enrich: run the Significant Features step or draw the Volcano Plot first.")
   }else{
     sigmat <- analSet$inmex.ind[paramSet$selDataNm][[1]][which(analSet$inmex.ind[paramSet$selDataNm][[1]][,'Pval'] < as.numeric(paramSet$pvalu)),,drop=FALSE];
   }
