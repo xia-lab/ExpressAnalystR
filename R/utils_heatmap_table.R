@@ -94,6 +94,9 @@ my.prepare.heatmap.json <- function(dataSet, displayOpt="sig"){
   
   orig.smpl.nms <- colnames(dat);
   orig.gene.nms <- rownames(dat);
+  # each row's own p-value and fold change, found by its ID: the rows above are in IQR, p-value or table order, not in res.tbl's
+  stat.pvals <- unname(stat.pvals[match(orig.gene.nms, rownames(res.tbl))]);
+  stat.fc <- unname(stat.fc[match(orig.gene.nms, rownames(res.tbl))]);
   
   # do clustering and save cluster info
   # convert order to rank (score that can used to sort) 
@@ -335,12 +338,14 @@ my.prepare.metadata.heatmap.json <- function(dataSet,displayOpt="sig"){
 
   ####
   sig.inx <-which( rownames(dat) %in% rownames(meta.mat)) -1 ;
+  # each row's own p-value and fold change, found by its ID: the rows are in IQR or p-value order, not in all.meta.mat's
+  row.inx <- match(rownames(dat), rownames(all.meta.mat));
   if(paramSet$inmex.method != "votecount"){
-    stat.pvals <- as.numeric(all.meta.mat[,2]);
-    stat.fc <- as.numeric(meta.avgFC[rownames(all.meta.mat)]);
+    stat.pvals <- as.numeric(all.meta.mat[row.inx, 2]);
+    stat.fc <- as.numeric(meta.avgFC[rownames(dat)]);
   }else{
-    stat.pvals <- as.numeric(all.meta.mat[,1]);
-    stat.fc <- as.numeric(meta.avgFC[rownames(all.meta.mat)]);
+    stat.pvals <- as.numeric(all.meta.mat[row.inx, 1]);
+    stat.fc <- as.numeric(meta.avgFC[rownames(dat)]);
   }
   
   orig.smpl.nms <- colnames(dat);
