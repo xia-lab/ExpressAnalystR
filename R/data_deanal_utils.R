@@ -786,9 +786,10 @@ prepareContrast <-function(dataSet, anal.type = "reference", par1 = NULL, par2 =
     dataSet$data.norm[, -dataSet$rmidx, drop = FALSE] else
       dataSet$data.norm
 
-  cls_vals <- if (length(dataSet$rmidx) > 0)
-    dataSet$cls[-dataSet$rmidx] else
-      dataSet$cls
+  # dataSet$cls is stored ALREADY without the rmidx samples (SetSelectedMetaInfo / SetCovariateVars /
+  # SanityCheckMeta), so it pairs with expr as it is; removing rmidx again shifted every later
+  # sample onto its neighbour's dose and left the last sample out.
+  cls_vals <- dataSet$cls
 
   unique_cls <- unique(cls_vals)
   dose_order <- suppressWarnings(as.numeric(as.character(unique_cls)))
