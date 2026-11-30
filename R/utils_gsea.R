@@ -714,7 +714,7 @@ PlotGShm <-function(dataName="", cmpdNm="", IDs){
     }else{
       stat.fc <- res.tbl[order(-abs(res.tbl[,paramSet$selectedFactorInx])),]; 
     }
-    stat.fc <- res.tbl$id;
+    stat.fc <- stat.fc$id;   # the IDs in fold-change order (res.tbl$id is the p-value order)
     
     gene.cluster[["pval"]] <- stat.pvals;
     gene.cluster[["fc"]] <- stat.fc;
