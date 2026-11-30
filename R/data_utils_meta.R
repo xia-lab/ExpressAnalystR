@@ -343,7 +343,7 @@ PlotCochranQ <- function(imgNm){
     mdata.all <- paramSet$mdata.all;
     inmex.meta <- ov_qs_read("inmex_meta.qs");
     sel.inx <- mdata.all==1;
-    sel.nms <- names(mdata.all)
+    sel.nms <- names(mdata.all)[sel.inx]   # the studies in the meta-analysis only: a study left out is not read
     nbstudies <- sum(sel.inx);
     ES<-array(dim=c(nrow(inmex.meta$data),4,nbstudies));
     cls.lvls <- levels(as.factor(inmex.meta$cls.lbl));
