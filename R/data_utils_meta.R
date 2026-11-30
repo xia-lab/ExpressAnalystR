@@ -225,7 +225,7 @@ SetupMetaStats <- function(BHth=0.05, paramSet, analSet){
     
     # only choose the genes that are also meta sig genes from in
     # individual analysis for display
-    de.res <- de.res[metade.genes,];
+    de.res <- de.res[metade.genes, , drop=FALSE];
     
     fc.mat[,i] <- de.res[,1];
     pval.mat[,i] <- de.res[,2];
@@ -265,8 +265,8 @@ SetupMetaStats <- function(BHth=0.05, paramSet, analSet){
     loss = losses
   );
  
-  fc.mat <- fc.mat[match(rownames(meta.mat), rownames(fc.mat)), ]
-  pval.mat <- pval.mat[match(rownames(meta.mat), rownames(pval.mat)), ]
+  fc.mat <- fc.mat[match(rownames(meta.mat), rownames(fc.mat)), , drop=FALSE]
+  pval.mat <- pval.mat[match(rownames(meta.mat), rownames(pval.mat)), , drop=FALSE]
 
   analSet$fc.mat <- fc.mat;
   analSet$pval.mat <- pval.mat;

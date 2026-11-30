@@ -436,14 +436,14 @@ PerformMetaEffectSize<- function(method="rem", BHth=0.05){
   
   # now keep only genes with at least on sig (in one study or meta analysis)
   inx <- union(listgd[[(nbstudies+1)]], listgd[[(nbstudies+2)]]);
-  es.mat <- es.mat[inx,];
+  es.mat <- es.mat[inx, , drop = FALSE];
   
   #sort
   ord.inx <- order(abs(es.mat[, "Pval"]), decreasing = F);
-  es.mat<-signif(es.mat[ord.inx,],5);
+  es.mat<-signif(es.mat[ord.inx, , drop = FALSE],5);
   
   sig.inx <- which(es.mat[,"Pval"]<=BHth);
-  analSet$meta.mat <- es.mat[sig.inx, ];
+  analSet$meta.mat <- es.mat[sig.inx, , drop = FALSE];
   analSet$meta.mat.all <- es.mat;
   analSet$effectsize.mat <- es.mat;
   print(head(analSet$effectsize.mat));
@@ -529,14 +529,14 @@ PerformPvalCombination <- function(method="stouffer", BHth=0.05){
   
   # now keep only genes with at least on sig (in one study or meta analysis)
   inx <- union(listgd[[(nbstudies+1)]], listgd[[(nbstudies+2)]]);
-  pc.mat <- pc.mat[inx,];
+  pc.mat <- pc.mat[inx, , drop = FALSE];
   
   #sort
   ord.inx <- order(pc.mat[, "CombinedPval"], decreasing = F);
-  pc.mat<-signif(pc.mat[ord.inx,],5);
+  pc.mat<-signif(pc.mat[ord.inx, , drop = FALSE],5);
   
   sig.inx <- which(pc.mat[, "CombinedPval"]<=BHth);
-  analSet$meta.mat <- pc.mat[sig.inx, ];
+  analSet$meta.mat <- pc.mat[sig.inx, , drop = FALSE];
   analSet$meta.mat.all <- pc.mat;
   analSet$metap.mat <- pc.mat;
 
@@ -605,7 +605,7 @@ PerformVoteCounting <- function(BHth = 0.05, minVote){
   vote.any.inx <- vote.any > 0;
   
   # return results with at least one vote
-  vc.mat <- vc.mat[vote.any.inx, ];
+  vc.mat <- vc.mat[vote.any.inx, , drop = FALSE];
   
   #sort
   ord.inx <- order(abs(vc.mat[, "VoteCounts"]), decreasing = T);
@@ -613,7 +613,7 @@ PerformVoteCounting <- function(BHth = 0.05, minVote){
   ov_qs_save(vc.mat, "allMeta.mat.qs");
 
   sig.inx <- unname(abs(vc.mat[,"VoteCounts"]) >= minVote); 
-  df <- data.frame(vc.mat[sig.inx, ]);
+  df <- data.frame(vc.mat[sig.inx, , drop = FALSE]);
   colnames(df) <- c("VoteCounts");
   analSet$meta.mat <- df;
   analSet$meta.mat.all <- vc.mat;
@@ -679,7 +679,7 @@ PerformMetaMerge<-function(BHth=0.05){
   colnames(dm.mat) <- c("AverageFc", "Pval");
   
   sig.inx <- which(dm.mat[,"Pval"] <= BHth);
-  analSet$meta.mat <- dm.mat[sig.inx,];
+  analSet$meta.mat <- dm.mat[sig.inx, , drop = FALSE];
   analSet$meta.mat.all <- dm.mat;
   #saveSet(analSet, "analSet");
   saveSet(paramSet, "paramSet");
