@@ -241,7 +241,7 @@ if (has.list) {
   
   gene <- rownames(resTable);
   
-  logFC <- unname(logfc.mat[,1]);
+  logFC <- unname(logfc.mat[rownames(resTable), 1]);   # by name: logfc.mat still holds the rows the fold-change cut removed
   geneList <- paste(gene, logFC, collapse="\n");
   # paramSet$selectedFactorInx is a PERSISTED global (last written by whichever caller
   # resolved a "comparison of interest" index, e.g. PerformDeMethodWinner) — it points into
