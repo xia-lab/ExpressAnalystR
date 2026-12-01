@@ -209,9 +209,12 @@
       topn <- ifelse(nrow(res.mat) > 10, 10, nrow(res.mat));
       res.mat <- res.mat[1:topn,,drop=FALSE];
       hits.query <- hits.query[1:topn];
+      fdr.listed <- as.numeric(res.mat[, "FDR"]);
     }else{
       res.mat <- res.mat[imp.inx,,drop=FALSE];
       hits.query <- hits.query[imp.inx];
+      # the adjusted p-value of every set of the listing, kept before the cap below: enr.mat.qs holds what the page shows, and a figure that says how many sets pass reads this
+      fdr.listed <- as.numeric(res.mat[, "FDR"]);
       if(sum(imp.inx) > 120){
         # now, clean up result, synchronize with hit.query
         res.mat <- res.mat[1:120,,drop=FALSE];
@@ -238,7 +241,8 @@
   }
   
   resTable <- data.frame(Pathway=rownames(res.mat), res.mat);
-  ov_qs_save(res.mat, "enr.mat.qs");
+  res.saved <- res.mat; attr(res.saved, "fdr.listed") <- fdr.listed;   # the matrix is the page's sets; the attribute is the whole listing's FDRs (WfPlotOraBubble says how many pass from it)
+  ov_qs_save(res.saved, "enr.mat.qs");
   msgSet$current.msg <- "Functional enrichment analysis was completed";
   
   # write json
