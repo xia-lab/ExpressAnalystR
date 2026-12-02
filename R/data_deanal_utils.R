@@ -316,9 +316,10 @@ PerformDEAnal<-function (dataName="", anal.type = "default", par1 = NULL, par2 =
         if (!(ref %in% all_conditions))
           stop("Reference level not found: ", ref)
 
+        # Each group over the reference (log2 cond/ref), the same direction as limma / edgeR's "cond - ref".
         for (cond in setdiff(all_conditions, ref)) {
-          contrast_name <- paste0(ref, " vs ", cond)
-          contrast_list[[contrast_name]] <- c("condition", ref, cond)
+          contrast_name <- paste0(cond, " vs ", ref)
+          contrast_list[[contrast_name]] <- c("condition", cond, ref)
         }
 
       } else if (anal.type == "custom") {
@@ -392,11 +393,11 @@ PerformDEAnal<-function (dataName="", anal.type = "default", par1 = NULL, par2 =
         results_list[[1]] <- topFeatures
       }
 
-      # Multi-group overall test: likelihood-ratio test of the full vs the
-      # intercept-only (or block-only) reduced model — "does any group differ".
+      # Multi-group overall test: likelihood-ratio test of the full model vs the
+      # same model without the group term (keeps block / covariates) — "does any group differ".
       omni.res <- NULL
       if (length(contrast_list) > 1) {
-        reduced.fml <- if ("block" %in% colnames(colData)) ~ block else ~ 1
+        reduced.fml <- update(design, ~ . - condition)
         # Full DESeq() rather than nbinomLRT(): it redoes outlier replacement for
         # the LRT fit (n >= 7 per group), which nbinomLRT() alone would skip.
         dds.lrt <- tryCatch(do.call(DESeq, c(list(dds, test = "LRT", reduced = reduced.fml), par_args)),
@@ -904,6 +905,7 @@ prepareContrast <-function(dataSet, anal.type = "reference", par1 = NULL, par2 =
   dataSet$comp.res.list <- make_comp_res_list(
     topFeatures,
     stat.cols = c("AveExpr", "t", "P.Value", "adj.P.Val"))
+  dataSet$comp.res.omnibus <- NULL  # Williams is its own single trend test; drop an earlier method's overall test
   dataSet$de.method <- "wtt"
 
   if (verbose) {
@@ -1285,6 +1287,7 @@ MultiCovariateRegression <- function(fileName,
   dataSet$contrast.type <- analysis.type;
   dataSet$comp.res <- rest;
   dataSet$comp.res.list <- make_comp_res_list(rest)
+  dataSet$comp.res.omnibus <- NULL  # a single-coefficient test; drop any earlier multi-group overall test
   dataSet$de.method <- "limma"
   dataSet$comp.type <- "default"
   dataSet$fit.obj <- fit;

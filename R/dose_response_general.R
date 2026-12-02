@@ -35,7 +35,8 @@ PrepareDataForDoseResponse <- function()
 
 #2_itemselect.R
 ### select significantly responsive items 
-GetSigDRItems <- function(deg.pval = 1, FC = 1.5, deg.FDR = FALSE, wtt = FALSE, wtt.pval = 0.05, parallel = "no", ncpus = 1)
+# deg.test (DESeq2 only): "lrt" = the likelihood-ratio test, does any dose differ; "wald" = a Wald test of any one dose vs control.
+GetSigDRItems <- function(deg.pval = 1, FC = 1.5, deg.FDR = FALSE, wtt = FALSE, wtt.pval = 0.05, parallel = "no", ncpus = 1, deg.test = "lrt")
 {
 
   paramSet <- readSet(paramSet, "paramSet");
@@ -122,6 +123,19 @@ GetSigDRItems <- function(deg.pval = 1, FC = 1.5, deg.FDR = FALSE, wtt = FALSE, 
     }   
     res$lfc.pass <- combined_lfc_pass;
     res$deg.pass <- combined_deg_pass;
+
+    # Significance comes from ONE overall test per gene (limma F-test, edgeR / DESeq2 likelihood-ratio test: does any
+    # dose differ?), as BMDExpress / NTP do; the union of per-dose tests above gives each gene k chances and leaves the
+    # FDR uncontrolled. The fold-change filter stays the largest |logFC| over the dose contrasts.
+    omni <- dataSet$comp.res.omnibus
+    if (length(table_list) > 1 && (dataSet$de.method %in% c("limma", "edger") || (dataSet$de.method == "deseq2" && deg.test != "wald"))) {
+      if (is.null(omni)) {
+        message("[GetSigDRItems] no overall test stored; selecting on the per-dose tests instead")
+      } else {
+        p <- omni[rownames(res), if (deg.FDR) "adj.P.Val" else "P.Value"]
+        res$deg.pass <- !is.na(p) & p < deg.pval
+      }
+    }
 
   }else{
     # get column with max log fold change
