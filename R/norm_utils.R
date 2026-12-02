@@ -34,6 +34,39 @@ ov_bridge_file <- function(suffix) {
   )
 }
 
+# The mean at which the running median of the gene standard deviations peaks (the numbers meanSdPlot draws, .meanSdStats), or NA when the line is highest at its left
+# end (no low-expression hook), peaks beyond its middle, or rises by less than its own wobble.
+.trendCutoff <- function(x) {
+  st <- .meanSdStats(as.matrix(x), ranks = FALSE)
+  if (is.null(st)) return(NA_real_)
+  q <- as.numeric(st$quantile); sdv <- as.numeric(st$sd); ok <- is.finite(q) & is.finite(sdv); q <- q[ok]; sdv <- sdv[ok]
+  if (length(sdv) < 8L) return(NA_real_)
+  i <- which.max(sdv)
+  if (i <= 2L || i > length(sdv) / 2) return(NA_real_)
+  if (sdv[i] - min(sdv[seq_len(i)]) < 0.05 * sdv[i]) return(NA_real_)
+  q[i]
+}
+# Filters a table of read counts by that cutoff, BEFORE normalization: the genes whose mean log2 counts-per-million is below the peak of the trend are removed (the
+# upward hook at the low end of the mean-sd plot: genes too weakly expressed to measure well), once more if a slight hook remains, and no further. Nothing is removed
+# from a table that is not read counts, that has no hook, or that would lose more than half of its genes. Returns list(data, cutoff, before, after, steps, note).
+.trendCutFilter <- function(data) {
+  m <- suppressWarnings(as.matrix(data)); mode(m) <- "numeric"; fin <- m[is.finite(m)]
+  n0 <- nrow(m); none <- list(data = data, cutoff = NA_real_, before = n0, after = n0, steps = 0L, note = "none")
+  if (!length(fin) || any(fin < 0) || max(fin) < 50 || n0 < 200L || ncol(m) < 3L) { none$note <- "not counts"; return(none) }
+  lib <- colSums(m, na.rm = TRUE); lib[lib <= 0] <- 1
+  lc <- log2(t(t(m) / lib) * 1e6 + 1)                      # the view the trend is read on; the run's own normalization follows on the genes kept
+  keep <- rep(TRUE, n0); cut <- NA_real_; steps <- 0L
+  for (k in 1:2) {
+    c1 <- .trendCutoff(lc[keep, , drop = FALSE])
+    if (!is.finite(c1) || (is.finite(cut) && c1 <= cut)) break
+    k2 <- keep & rowMeans(lc, na.rm = TRUE) >= c1
+    if (sum(k2) < 0.5 * n0) { if (k == 1L) { none$cutoff <- c1; none$note <- "half"; return(none) }; break }
+    keep <- k2; cut <- c1; steps <- k
+  }
+  if (steps == 0L) return(none)
+  list(data = data[keep, , drop = FALSE], cutoff = cut, before = n0, after = sum(keep), steps = steps, note = "cut")
+}
+
 PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, filterUnmapped,
                                  islog = "false", countOpt = "sum") {
   #save.image("norm.RData");
@@ -60,6 +93,12 @@ PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, f
   }
   ov_qs_save(raw.annot, file = "data.anot.qs")
   data <- PerformFiltering(dataSet, var.thresh, count.thresh, filterUnmapped, countOpt)
+  # The low-expression cut read from the mean-sd trend (off unless the option is set): part of the filtering, so the normalization below is computed on the genes that remain.
+  suppressWarnings(try(rm("trend.cut", envir = globalenv()), silent = TRUE))
+  if (isTRUE(getOption("ExpressAnalystR.trend.cut", FALSE)) && identical(as.character(dataSet$type)[1], "count")) {
+    tc <- tryCatch(.trendCutFilter(data), error = function(e) NULL)
+    if (!is.null(tc)) { data <- tc$data; tc$data <- NULL; assign("trend.cut", tc, envir = globalenv()) }
+  }
   .save.annotated.data(data)
   msg <- paste(filt.msg, msg)
 
@@ -129,6 +168,26 @@ PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, f
     }
   }
 
+  # Array intensities on a LINEAR scale (MAS5 values, a series matrix as GEO serves it) reached the differential test unlogged when no log
+  # transformation was asked ("none", "quantile"): limma fitted the intensities and called their differences log fold changes (the estrogen
+  # example unlogged: "logFC" 3,214 for a 2.8-fold change, and 220 significant probes where its log2 values give 390). They are log2-transformed
+  # first, by GEO2R's rule for "not yet logged" (99th percentile above 100, or a range above 50 with a positive lower quartile), and it is said.
+  if (identical(dataSet$type, "array") && norm.opt %in% c("none", "quantile")) {
+    m.chk <- suppressWarnings(as.matrix(data)); mode(m.chk) <- "numeric"
+    qx <- stats::quantile(m.chk, c(0, 0.25, 0.5, 0.75, 0.99, 1), na.rm = TRUE, names = FALSE)
+    if (all(is.finite(qx)) && (qx[5] > 100 || (qx[6] - qx[1] > 50 && qx[2] > 0))) {
+      data <- NormalizeData(data, "log", "NA", "NA")
+      if (length(data) == 1) return(0)
+      msg <- paste(msg, "Input intensities are on a linear scale; they were log2-transformed.", collapse = " ")
+      assign(".OmicsVerse.norm.autoswitch",
+             paste0("The intensities are on a linear scale (99th percentile ", format(signif(qx[5], 3), big.mark = ","),
+                    "), so they were log2-transformed before ",
+                    if (identical(norm.opt, "quantile")) "quantile normalization" else "the analysis",
+                    ": a differential test of array data reads log2 intensities, and its fold changes are log2 fold changes."),
+             envir = globalenv())
+    }
+  }
+
   # "median" is applied here (no downstream branch handles it): centre each sample on its
   # own median. This is a SAMPLE-wise shift, not per-feature Z-scaling — Z-scaling would
   # standardize each FEATURE across samples, after which a "logFC" is in SD units, which
@@ -142,10 +201,9 @@ PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, f
     if (any(is.finite(anchor) & is.finite(col.min) & (anchor <= col.min + 1e-8)))
       anchor <- apply(m.num, 2, stats::quantile, probs = 0.75, na.rm = TRUE)
     anchor[!is.finite(anchor)] <- 0
-    data <- as.data.frame(sweep(m.num, 2, anchor - stats::median(anchor, na.rm = TRUE), "-"),
-                          check.names = FALSE)
+    data <- sweep(m.num, 2, anchor - stats::median(anchor, na.rm = TRUE), "-")
     islog <- "true"
-    msg <- paste(msg, "Per-sample median scaling.", collapse = " ")
+    msg <- paste(msg, "Per-sample median centring.", collapse = " ")
   }
 
   # Publish the method that will ACTUALLY be applied. A sweep that offers several
@@ -197,6 +255,9 @@ PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, f
     data <- response
 
     msg <- paste("[MORlog] Applied DESeq2 median-of-ratios size-factor normalization and log2(x+1).", msg)
+  } else if (identical(norm.opt, "median")) {
+    # Applied above: the per-sample shift of log values. NormalizeData's "median" divides each sample by its median,
+    # which, on the centred values, divided every value by one common number and shrank every log fold change by it.
   } else {
     # ---- existing generic normalization ----
     data <- NormalizeData(data, norm.opt, "NA", "NA")
@@ -303,8 +364,9 @@ PerformFiltering <- function(dataSet, var.thresh, count.thresh, filterUnmapped, 
     msg <- paste(msg, "Filtered ", sum(rm.inx), " features below", count.thresh,
                  "CPM in at least the smallest group.", collapse = " ")
   } else {
-    rm.inx <- signal < count.thresh
-    msg <- paste(msg, "Filtered ", sum(rm.inx), " features with low abundance using", countOpt, "method.", collapse = " ")
+    # a cutoff of 0 is no abundance filter: on a centred or z-scored table about half of the features have a negative mean (or sum), and "< 0" removed them all
+    rm.inx <- if (count.thresh > 0) signal < count.thresh else is.na(signal)   # a feature with no signal at all is still removed, as before
+    msg <- paste(msg, "Filtered ", sum(rm.inx, na.rm = TRUE), " features with low abundance using", countOpt, "method.", collapse = " ")
   }
   rm.inx[is.na(rm.inx)] <- TRUE
 
@@ -334,7 +396,7 @@ PerformFiltering <- function(dataSet, var.thresh, count.thresh, filterUnmapped, 
   filter.val <- apply(data, 1, IQR, na.rm=T);
   nm <- "Interquartile Range";
   filter.val <- -filter.val
-  rk <- rank(filter.val, ties.method='random');
+  rk <- rank(filter.val, ties.method = "first");
   good.inx <- -filter.val > 0;
   kp.pct <- (100 - var.thresh)/100;
   remain <- rk < nrow(data)*kp.pct;
@@ -699,7 +761,7 @@ morlog_micro_run <- function(expr_field = "expr", norm_field = "norm") {
   } else if (requireNamespace("qs2", quietly = TRUE)) {
     function(o, f) qs2::qs_save(o, file = f)
   } else {
-    function(o, f) qs::qsave(o, file = f, preset = "fast")
+    stop("The qs2 package is needed to save the data (install.packages(\"qs2\")).", call. = FALSE)
   }
 
   di <- .rd("dat.in.qs")
@@ -730,6 +792,45 @@ morlog_micro_run <- function(expr_field = "expr", norm_field = "norm") {
 
   .sv(di, "dat.in.qs")
   return(1L)
+}
+
+# How the sample groups sit in the batches: whether the comparison can be kept while a batch is removed.
+# How a batch sits against the sample groups (a batch that holds one group only; Cramer's V; the samples that share
+# a batch with another group), made on the samples that are not QCs. Returns
+#   kind      "none" (no groups to keep), "ok", "partial" (a batch holds one group only) or "confounded" (cannot be told apart)
+#   sentence  what was found, in one plain sentence ("" when ok or none)
+#   mod       the model ComBat is given, so the groups are not removed as batch
+.batch.group.reading <- function(group, batch){
+  group <- as.character(group); batch <- as.character(batch);
+  none <- list(kind = "none", sentence = "", mod = matrix(1, nrow = length(group), ncol = 1, dimnames = list(NULL, "(Intercept)")));
+  if (length(group) != length(batch) || length(group) < 4) return(none);
+  use <- !is.na(group) & !is.na(batch) & !grepl("QC", group);
+  g <- group[use]; b <- batch[use];
+  # a class with about as many levels as samples is a sample label, not a comparison
+  if (length(unique(g)) < 2 || length(unique(g)) > length(g) / 2 || length(unique(b)) < 2) return(none);
+  mod <- stats::model.matrix(~ factor(ifelse(is.na(group), "missing", group)));
+  tb <- table(b, g);
+  R <- nrow(tb); C <- ncol(tb); n <- sum(tb);
+  expected <- outer(rowSums(tb), colSums(tb)) / n;
+  v <- sqrt(max(0, sum((tb - expected)^2 / expected) / (n * (min(R, C) - 1))));
+  batch.one.group <- rowSums(tb > 0) == 1;          # a batch that holds one group only
+  group.one.batch <- colSums(tb > 0) == 1;          # a group that sits in one batch only
+  shared <- sapply(seq_len(C), function(k) sum(tb[rowSums(tb > 0) > 1, k]));   # samples of a group that share a batch with another group
+  say <- function(what, kind) list(kind = kind, mod = mod, sentence = what);
+  if (all(batch.one.group) || all(group.one.batch) || v >= 0.9)
+    return(say(paste0("The batches and the sample groups are tied together (Cramer's V ", sprintf("%.2f", v), "): ",
+                      if (all(batch.one.group)) "every batch holds one group only" else "every group sits in one batch only",
+                      ", so a correction cannot tell the batch from the groups and would remove the comparison with it."), "confounded"));
+  if (min(shared) < 2)
+    return(say(paste0("Only ", min(shared), " sample of group ", colnames(tb)[which.min(shared)],
+                      " shares a batch with another group, so the batch cannot be told from the groups."), "confounded"));
+  if (any(batch.one.group & rowSums(tb) >= 2))
+    return(say(paste0("Batch ", paste(rownames(tb)[batch.one.group & rowSums(tb) >= 2], collapse = ", "),
+                      " holds one group only, so the correction leans on the batches that hold both."), "partial"));
+  if (v >= 0.5)
+    return(say(paste0("The sample groups are unevenly spread over the batches (Cramer's V ", sprintf("%.2f", v),
+                      "), so the correction leans on the samples that share a batch with another group."), "partial"));
+  say("", "ok");
 }
 
 #' Perform batch correction using ComBat
@@ -903,7 +1004,16 @@ ValidateBatchVariable <- function(dataName, batchVar) {
   return(1);
 }
 
-PerformExpressBatchCorrection <- function(dataName, batchVar) {
+#' Perform batch correction on one dataset
+#' @description ComBat with the sample groups in its model, so a difference between the groups is not removed as batch.
+#' The corrected table is for plots and export; to test differences between the groups, use the table before the correction
+#' with the batch in the model. When every batch holds one group only (or every group sits in one batch) the correction
+#' is refused: it could not tell the batch from the groups.
+#' @param dataName Name of the dataset
+#' @param batchVar Name of the metadata column representing the batch
+#' @param groupVar Name of the metadata column of the groups to keep; by default the analysis variable of the dataset, when it has one
+#' @export
+PerformExpressBatchCorrection <- function(dataName, batchVar, groupVar = NULL) {
   qsfile <- gsub("\\.csv$|\\.txt$", ".qs", dataName)
   dataSet <- ov_qs_read(qsfile)
 
@@ -923,9 +1033,16 @@ PerformExpressBatchCorrection <- function(dataName, batchVar) {
   if (any(is.na(batch))) stop("Batch variable has NA values for some samples")
   if (length(unique(batch)) < 2) stop("Batch variable must have at least 2 different levels")
 
-    bridge_in <- ov_bridge_file("in")
+  if (is.null(groupVar) && !is.null(dataSet$analysis.var) && dataSet$analysis.var %in% colnames(meta.info)) groupVar <- dataSet$analysis.var
+  if (identical(groupVar, batchVar)) groupVar <- NULL
+  group <- if (!is.null(groupVar) && groupVar %in% colnames(meta.info)) as.character(meta.info[[groupVar]]) else rep(NA_character_, length(batch))
+  reading <- .batch.group.reading(group, batch)
+  if (reading$kind == "confounded") stop(paste(reading$sentence, "No correction was made."))
+  protected <- if (reading$kind %in% c("ok", "partial")) groupVar else NULL
+
+  bridge_in <- ov_bridge_file("in")
   bridge_out <- sub("_in.qs2", "_out.qs2", bridge_in)
-  ov_qs_save(list(data = data, batch = batch), bridge_in, preset = "fast")
+  ov_qs_save(list(data = data, batch = batch, mod = reading$mod), bridge_in, preset = "fast")
   on.exit(unlink(c(bridge_in, bridge_out)), add = TRUE)
 
   run_func_via_microservice(
@@ -935,8 +1052,7 @@ PerformExpressBatchCorrection <- function(dataName, batchVar) {
       input <- ov_qs_read(bridge_in)
       data <- input$data
       batch <- input$batch
-      mod <- model.matrix(~1, data = data.frame(sample = colnames(data)))
-      data.corrected <- ComBat(dat = data, batch = batch, mod = mod,
+      data.corrected <- ComBat(dat = data, batch = batch, mod = input$mod,
                                par.prior = TRUE, prior.plots = FALSE)
       result <- list(
         data.norm = data.corrected,
@@ -953,11 +1069,11 @@ PerformExpressBatchCorrection <- function(dataName, batchVar) {
 
   dataSet$data.norm <- result$data.norm
   .finalize.express.batch.result(dataName, dataSet, batchVar,
-                                 result$numBatches, result$maxAbsDelta)
+                                 result$numBatches, result$maxAbsDelta, protected, reading$sentence)
   return(1)
 }
 
-.finalize.express.batch.result <- function(dataName, dataSet, batchVar, numBatches, maxAbsDelta) {
+.finalize.express.batch.result <- function(dataName, dataSet, batchVar, numBatches, maxAbsDelta, protected = NULL, reading = "") {
   print("BATCH CORRECTION FINALIZE: Starting")
 
   if (!is.null(maxAbsDelta)) {
@@ -980,7 +1096,10 @@ PerformExpressBatchCorrection <- function(dataName, batchVar) {
   # Update message
   msgSet <- readSet(msgSet, "msgSet")
   msgSet$current.msg <- paste0("Batch correction applied using variable: ", batchVar,
-                               ". Adjusted for ", numBatches, " batches.")
+                               ". Adjusted for ", numBatches, " batches",
+                               if (!is.null(protected)) paste0(", with the groups of ", protected, " kept in the model") else ", with no groups to keep",
+                               ". ", reading, if (nzchar(reading)) " " else "",
+                               "The corrected table is for plots and export. To test differences between groups, use the table before the correction with the batch in the model.")
   saveSet(msgSet, "msgSet")
   print(paste("BATCH CORRECTION FINALIZE:", msgSet$current.msg))
   print(paste("BATCH CORRECTION FINALIZE: Done (", numBatches, " batches )"))

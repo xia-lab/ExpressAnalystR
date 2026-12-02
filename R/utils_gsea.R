@@ -355,6 +355,8 @@ my.compute.ranked.vec <- function(data, opt, inx = 1){
     if(opt %in% c("mwt", "s2n", "wcx", "stu")){
       if (is.null(data$data.norm)) return(0);
       matr <- as.matrix(data$data.norm)
+      # cls is stored without the samples left out of the comparison (rmidx), so the columns drop them too
+      if (length(data$rmidx) > 0) matr <- matr[, -data$rmidx, drop = FALSE]
     }else{
       if (is.null(data$comp.res) || nrow(data$comp.res) == 0) return(0);
       matr <- as.matrix(data$comp.res);
@@ -712,7 +714,7 @@ PlotGShm <-function(dataName="", cmpdNm="", IDs){
     }else{
       stat.fc <- res.tbl[order(-abs(res.tbl[,paramSet$selectedFactorInx])),]; 
     }
-    stat.fc <- res.tbl$id;
+    stat.fc <- stat.fc$id;   # the IDs in fold-change order (res.tbl$id is the p-value order)
     
     gene.cluster[["pval"]] <- stat.pvals;
     gene.cluster[["fc"]] <- stat.fc;
@@ -765,7 +767,10 @@ plot.gs.view <-function(fileName, format="png", dpi=default.dpi, width=NA, imgNa
 
   bridge_in_gs <- ov_bridge_file("in")
   bridge_out_gs <- sub("_in.qs2", "_out.qs2", bridge_in_gs)
-  ov_qs_save(list(geneset = current.geneset[[cmpdNm]], ranked = analSet$rankedVec,
+  # the set by its name, from the library it belongs to: current_geneset.qs is the last library loaded, and a set of an earlier one was not in it (a flat line)
+  gs.genes <- current.geneset[[cmpdNm]];
+  if(is.null(gs.genes)) gs.genes <- .genesetNamed(cmpdNm);
+  ov_qs_save(list(geneset = gs.genes, ranked = analSet$rankedVec,
                  imgName = imgName, dpi = dpi, format = format),
             bridge_in_gs, preset = "fast")
   on.exit(unlink(c(bridge_in_gs, bridge_out_gs)), add = TRUE)

@@ -46,7 +46,11 @@ GetSigGenes <-function(dataName="", res.nm="nm", p.lvl=0.05, fc.lvl=1, inx=1, FD
   filename <- paste(filename, "_", res.nm, "_fc_" , dataSet$fc.lvl, ".csv", sep="");
   current.msg <- "";
   
-  if (is.null(resTable) || nrow(resTable) == 0){
+  if (is.null(resTable)) {
+    # nothing was compared: the function went on and stopped further down on the missing table with "argument is of length zero"
+    stop("No differential expression result: run the differential analysis first.");
+  }
+  if (nrow(resTable) == 0){
     msgSet$current.msg <- paste(msgSet$current.msg, "No significant genes were identified using the given design and cutoff."); 
   }
   # now rank by logFC, note, the logFC for each comparisons 
@@ -226,9 +230,9 @@ if (has.list) {
     fast.write(signif(resTable,5), file=filename);
   }
   if(is.null(gene.anot)){
-    analSet$comp.genes.symbols <- rownames(dataSet$comp.res); # use the id provided
+    analSet$comp.genes.symbols <- .keyByRow(rownames(dataSet$comp.res), rownames(dataSet$comp.res)); # use the id provided
   }else{
-    analSet$comp.genes.symbols <- gene.anot$symbol;
+    analSet$comp.genes.symbols <- .keyByRow(gene.anot$symbol, rownames(dataSet$comp.res));
   }
   dataSet$cls.stat <- cls;
   dataSet$meta.stat <- meta.info;
@@ -237,7 +241,7 @@ if (has.list) {
   
   gene <- rownames(resTable);
   
-  logFC <- unname(logfc.mat[,1]);
+  logFC <- unname(logfc.mat[rownames(resTable), 1]);   # by name: logfc.mat still holds the rows the fold-change cut removed
   geneList <- paste(gene, logFC, collapse="\n");
   # paramSet$selectedFactorInx is a PERSISTED global (last written by whichever caller
   # resolved a "comparison of interest" index, e.g. PerformDeMethodWinner) — it points into
@@ -507,8 +511,8 @@ dataSet$comp.res <- rbind(resTable, other)
     write.csv(export_tbl,
               file = output_file, row.names = FALSE)
 
-  # Update symbols to match final comp.res order (comp.res was re-sorted after initial annotation)
-  analSet$comp.genes.symbols <- symbol_col;
+  # the labels of the final comp.res rows, keyed by their ids (.keyByRow): read by id, they follow any later re-sort
+  analSet$comp.genes.symbols <- .keyByRow(symbol_col, gene_ids);
   analSet$sig.gene.count <- de.Num;
   saveSet(analSet, "analSet");
 
@@ -536,7 +540,7 @@ dataSet$comp.res <- rbind(resTable, other)
   # Export to Arrow for Java direct access (replaces Rserve calls)
   ExportFeatureTableArrow(
     comp_res = dataSet$comp.res,
-    symbols = analSet$comp.genes.symbols,
+    symbols = .rowLabels(analSet$comp.genes.symbols, rownames(dataSet$comp.res)),
     links = gene_links,
     sig_count = de.Num,
     filename = "express_de_res"

@@ -111,6 +111,10 @@ CovariateScatter.Anal <- function(dataName,
   }
   ord.inx <- order(p.value, decreasing = FALSE);
   rest <- rest[ord.inx,,drop=F];
+  # the statistics follow their rows into the new order: named by the sorted table while still in topTable's order
+  # (by B), a p-value was given to another feature and the significant rows were picked at the wrong positions
+  fstat <- fstat[ord.inx];
+  p.value <- p.value[ord.inx];
   colnames(rest)[1] <- "logFC"; 
   rest$ids <- rownames(rest);
 

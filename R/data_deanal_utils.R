@@ -787,9 +787,10 @@ prepareContrast <-function(dataSet, anal.type = "reference", par1 = NULL, par2 =
     dataSet$data.norm[, -dataSet$rmidx, drop = FALSE] else
       dataSet$data.norm
 
-  cls_vals <- if (length(dataSet$rmidx) > 0)
-    dataSet$cls[-dataSet$rmidx] else
-      dataSet$cls
+  # dataSet$cls is stored ALREADY without the rmidx samples (SetSelectedMetaInfo / SetCovariateVars /
+  # SanityCheckMeta), so it pairs with expr as it is; removing rmidx again shifted every later
+  # sample onto its neighbour's dose and left the last sample out.
+  cls_vals <- dataSet$cls
 
   unique_cls <- unique(cls_vals)
   dose_order <- suppressWarnings(as.numeric(as.character(unique_cls)))
@@ -1003,14 +1004,21 @@ PerformLimmaDE<-function(dataName="", grps, p.lvl, fc.lvl=NULL){
 
 # perfor differential analysis for array/RNA seq data
 # for two groups only (used for meta-analysis)
-PerformLimma<-function(data, group){
+# With a study, the study is a term of the model (group + study), for data merged from several studies.
+PerformLimma<-function(data, group, study = NULL){
   #print(identical(colnames(data), group))
   #print(colnames(data))
   #print(group)
 
   #print("limma");
   require(limma);
-  design <- model.matrix(~-1 + group);
+  if(is.null(study) || nlevels(factor(study)) < 2){
+    design <- model.matrix(~-1 + group);
+  }else{
+    study <- factor(study);
+    levels(study) <- paste0("s", seq_len(nlevels(study)));   # a study is named as its file is (E-GEOD-1.txt): not a name makeContrasts reads
+    design <- model.matrix(~-1 + group + study);
+  }
   fit <- lmFit(data, design);
   
   grps.cmp <- paste("group", levels(group)[2], " - ", "group", levels(group)[1], sep="");
@@ -1080,18 +1088,10 @@ MultiCovariateRegression <- function(fileName,
   dataSet$rmidx <- NULL;
 
   # for embedded inside tools (ExpressAnalyst etc)
-  paramSet <- readSet(paramSet, "paramSet");
-  useMeta <- !is.null(paramSet$performedBatch) && isTRUE(paramSet$performedBatch);
   if(internal){
-    if(useMeta){
-    print("batchadjustedcov");
-    inmex.meta <- ov_qs_read("inmex_meta.qs");
-    }else{
-    print("notbatchadjusted");
-
-    inmex.meta <- ov_qs_read("inmex.meta.orig.qs");
-
-    }
+    # a study is tested on its own values, not on the table ComBat corrected: the groups in ComBat's model pull every study's
+    # group difference toward the common one, so the studies' p-values would depend on each other
+    inmex.meta <- ov_qs_read(if(file.exists("inmex.meta.orig.qs")) "inmex.meta.orig.qs" else "inmex_meta.qs");
     feature_table <- inmex.meta$data[, colnames(inmex.meta$data) %in% colnames(dataSet$data.norm)];
   }else{
     feature_table <- dataSet$data.norm;

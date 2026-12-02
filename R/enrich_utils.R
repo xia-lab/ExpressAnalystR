@@ -76,6 +76,17 @@
    if(file.exists("data.anot.qs")){
     current.geneset <- lapply(current.geneset, function(x){x[x %in% current.universe]})
   }
+  # The draws are the query genes inside the universe. With the library as background a query gene that is in no
+  # set of the library can never be a hit, and counting it as a draw inflated every Expected count and deflated
+  # every p-value; the universe is the library's genes, so the query is its genes among them (as MetaboAnalyst and
+  # OmicsNet count). With the measured genes as background the query is already among them. What was counted is
+  # recorded beside the universe, so a page can say how many of the list the test saw.
+  q.input <- length(ora.vec);
+  in.univ <- !is.na(ora.vec) & ora.vec %in% current.universe;
+  ora.vec <- ora.vec[in.univ];
+  ora.nms <- ora.nms[in.univ];
+  .ov_ora_universe$query <<- length(ora.vec);
+  .ov_ora_universe$query.input <<- q.input;
   # A pathway of fewer than two (measured) members is not tested: one gene cannot be "enriched". Filtered by size
   # alone, before any test, so the family the p-values are adjusted over never depends on the hits (the same family
   # as the KEGG pathway-maps table).
@@ -165,10 +176,11 @@
   # the exported enr.mat/csv/json (the earlier save held the unfiltered list).
   ov_qs_save(hits.query, "hits_query.qs");
 
-  if(nrow(res.mat)> 1){
+  # one set left is a result too: it was reported as "No overlap between queried genes and pathway library!" and no table was written
+  if(nrow(res.mat)> 0){
     # order by p value
     ord.inx<-order(res.mat[,4]);
-    res.mat <- signif(res.mat[ord.inx,],3);
+    res.mat <- signif(res.mat[ord.inx,,drop=FALSE],3);
     hits.query <- hits.query[ord.inx];
     
     res.mat.all <- as.data.frame(res.mat);
@@ -183,7 +195,7 @@
     
     res.mat.all <- res.mat.all[which(res.mat.all$Genes != "NA"), ];
     res.mat.all$Pathway <- NULL;
-    pws <- rownames(res.mat[which(res.mat.all$Genes != "NA"), ]) 
+    pws <- rownames(res.mat[which(res.mat.all$Genes != "NA"), , drop=FALSE]) 
     fun.ids2 <- as.vector(setres$current.setids[pws]) 
     resTable.all <- data.frame(Pathway = pws, ID = fun.ids2, res.mat.all)
 
@@ -197,9 +209,12 @@
       topn <- ifelse(nrow(res.mat) > 10, 10, nrow(res.mat));
       res.mat <- res.mat[1:topn,,drop=FALSE];
       hits.query <- hits.query[1:topn];
+      fdr.listed <- as.numeric(res.mat[, "FDR"]);
     }else{
       res.mat <- res.mat[imp.inx,,drop=FALSE];
       hits.query <- hits.query[imp.inx];
+      # the adjusted p-value of every set of the listing, kept before the cap below: enr.mat.qs holds what the page shows, and a figure that says how many sets pass reads this
+      fdr.listed <- as.numeric(res.mat[, "FDR"]);
       if(sum(imp.inx) > 120){
         # now, clean up result, synchronize with hit.query
         res.mat <- res.mat[1:120,,drop=FALSE];
@@ -208,6 +223,7 @@
     }
   }else{
     msgSet$current.msg <- "No overlap between queried genes and pathway library!"
+    saveSet(msgSet, "msgSet");
     # Same as the pre-pipeline guard: persist an empty enr.mat.qs so downstream
     # readers (ridgeline, enrichnet) don't fail with "file not found".
     empty.mat <- matrix(numeric(0), nrow=0, ncol=5);
@@ -225,7 +241,8 @@
   }
   
   resTable <- data.frame(Pathway=rownames(res.mat), res.mat);
-  ov_qs_save(res.mat, "enr.mat.qs");
+  res.saved <- res.mat; attr(res.saved, "fdr.listed") <- fdr.listed;   # the matrix is the page's sets; the attribute is the whole listing's FDRs (WfPlotOraBubble says how many pass from it)
+  ov_qs_save(res.saved, "enr.mat.qs");
   msgSet$current.msg <- "Functional enrichment analysis was completed";
   
   # write json
@@ -295,6 +312,23 @@
   return(1);
 }
 
+# The gene sets of one library, kept under the library's own name beside current_geneset.qs. current_geneset.qs holds the LAST library loaded, so a view of an
+# earlier library's result (the enrichment-score plot of a KEGG set after a GO run) found no such set in it and drew a flat line. .genesetNamed finds a set by
+# its name in the current file first, then in the libraries kept here.
+.saveGenesetOfLibrary <- function(current.geneset, fun.type){
+  f <- paste0("geneset_", gsub("[^A-Za-z0-9]+", "_", as.character(fun.type)[1]), ".qs");
+  tryCatch(ov_qs_save(current.geneset, f), error = function(e) NULL);
+  invisible(f);
+}
+.genesetNamed <- function(set.nm){
+  files <- c("current_geneset.qs", sort(list.files(pattern = "^geneset_.*[.]qs$")));
+  for(f in files[file.exists(files)]){
+    gs <- tryCatch(ov_qs_read(f), error = function(e) NULL);
+    if(!is.null(gs) && !is.null(gs[[set.nm]])) return(gs[[set.nm]]);
+  }
+  NULL
+}
+
 .loadEnrichLib <- function(fun.type, paramSet){
   #if custom return here.
   if(fun.type == "custom"){
@@ -347,6 +381,10 @@
   }
   
   current.geneset <- my.lib$sets;
+  # A library whose members are locus tags (the KEGG sets of fly and worm: "Dmel_CG10160", "CELE_C01B4.6") cannot meet a query in Entrez
+  # ids, which every query here is: no set overlapped the query and the enrichment returned nothing. The members are translated to
+  # Entrez ids through the organism's locus-tag table, the one the id mapping of an uploaded table already uses.
+  current.geneset <- .entrezFromLocusTags(current.geneset, .get.ea.org.lib.path(lib.path, folderNm, "locustag.rds"));
   #remove empty pathways
   keep.inx <- lapply(current.geneset,length)>0
   current.geneset <- current.geneset[keep.inx]
@@ -360,12 +398,41 @@
     names(set.ids) = firstup(names(set.ids));
     names(set.ids) = gsub("-", "_", names(set.ids));
   }
+  set.nms <- .uniqueSetNames(names(current.geneset), set.ids);
+  names(current.geneset) <- names(set.ids) <- set.nms;
   ov_qs_save(current.geneset, "current_geneset.qs");
+  .saveGenesetOfLibrary(current.geneset, fun.type);
   res <- list();
   res$current.setlink <- my.lib$link;
   res$current.setids <- set.ids;
   res$current.geneset <- current.geneset;
   return(res);
+}
+
+# A gene-set library's names, each one unique, so that a set is one set wherever it is looked up by name (its hits, its id, its row,
+# the GSEA results). The KEGG library repeats 9 names (the subtitles of "Autophagy - animal" and "Autophagy - other" are cut off) and
+# Reactome 6: the second set of a name took the first one's id and member list in the table, or was dropped. A repeated name is
+# followed by the set's id.
+.uniqueSetNames <- function(nms, ids){
+  dup <- duplicated(nms) | duplicated(nms, fromLast = TRUE);
+  nms[dup] <- paste0(nms[dup], " (", unname(ids[dup]), ")");
+  nms;
+}
+
+# The members of a gene-set library as Entrez ids. A library already in Entrez ids (any member is a plain number) is returned as it
+# is, and so is one for an organism with no locus-tag table (lt.file, <org>/locustag.rds: names are locus tags, values Entrez ids) or
+# whose members the table does not hold. A tag the table does not hold is left out of its set; the set names are kept.
+.entrezFromLocusTags <- function(sets, lt.file){
+  ids <- unique(unlist(sets, use.names = FALSE));
+  if (length(ids) == 0 || any(grepl("^[0-9]+$", ids))) return(sets);
+  if (length(lt.file) != 1 || !file.exists(lt.file)) return(sets);
+  lt <- tryCatch(readRDS(lt.file), error = function(e) NULL);
+  if (is.null(lt) || length(lt) == 0 || !any(ids %in% names(lt))) return(sets);
+  message("[EnrichLib] ", sum(ids %in% names(lt)), " of ", length(ids), " locus tags of the library translated to Entrez ids");
+  lapply(sets, function(s){
+    e <- unname(lt[as.character(s)]);
+    unique(as.character(e[!is.na(e)]));
+  });
 }
 
 GetRidgePlot <- function(dataName, imgNm = "abc", dpi=default.dpi, format="png", fun.type = "kegg", ridgeType = "ora", ridgeColor = "teal", gseaRankOpt="", sigLevel = 0.05, pwNum=20, inx = 1){
@@ -447,6 +514,7 @@ PlotGSViewNew <-function(cmpdNm, format="png", dpi=default.dpi, imgName){
 
   # Save the processed gene set to a new file
   ov_qs_save(current.geneset, "current_geneset.qs")
+  .saveGenesetOfLibrary(current.geneset, fun.type)
   
   # Create the result object to return
   res <- list()
@@ -696,7 +764,7 @@ PlotEnrichNetworkPNG <- function(dataName, imgName, format="png", dpi=150, width
     w[lower.tri(w)] <- t(w)[lower.tri(w)]
     wd <- reshape::melt(w); wd <- wd[wd[,1]!=wd[,2] & !is.na(wd[,3]),]
     g <- graph_from_data_frame(wd[,-3], directed=FALSE)
-    g <- delete_edges(g, E(g)[wd[,3] < 0.3])
+    g <- enrich_net_keep_edges(g, hits.query)   # >= 2 shared genes and Jaccard >= 0.25 (utils_enrichnet.R)
     if (vcount(g) == 0) return(0)
     cnt2 <- hits[V(g)$name]
     V(g)$size <- if (all(cnt2==cnt2[1])) rep(12, length(cnt2)) else scales::rescale(log(cnt2+1,10), to=c(8,24))

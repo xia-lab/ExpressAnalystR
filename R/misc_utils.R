@@ -5,18 +5,25 @@
 ###################################################
 
 # qs / qs2 compatibility: read whichever of .qs2 / .qs exists, always save as qs2.
+# An earlier version wrote the original qs format (first bytes 0b 0e 0a 0c); it is read only where the qs package happens to be installed (qs left CRAN on 17 Jan 2026 and does not
+# build on R 4.6). Without it: one plain sentence. A file qs2 could not read that is not that format is qs2's to explain.
+.ov_qs_old <- function(file, ...) {
+  if (!identical(readBin(file, "raw", 4L), as.raw(c(0x0b, 0x0e, 0x0a, 0x0c)))) return(qs2::qs_read(file, ...))
+  if (requireNamespace("qs", quietly = TRUE)) return(qs::qread(file, ...))
+  stop(basename(file), " was saved by an earlier version, in a format this R cannot read. Reopen the project on the R it was made with and save it again, or run the analysis again.", call. = FALSE)
+}
 ov_qs_read <- function(file, ...) {
   if (file.exists(file)) {
     r <- try(qs2::qs_read(file, ...), silent = TRUE)
     if (!inherits(r, "try-error")) return(r)
-    return(qs::qread(file, ...))
+    return(.ov_qs_old(file, ...))
   }
   if (endsWith(tolower(file), ".qs")) {
     v2 <- paste0(substr(file, 1, nchar(file) - 3L), ".qs2")
-    if (file.exists(v2)) { r <- try(qs2::qs_read(v2, ...), silent = TRUE); if (!inherits(r, "try-error")) return(r); return(qs::qread(v2, ...)) }
+    if (file.exists(v2)) { r <- try(qs2::qs_read(v2, ...), silent = TRUE); if (!inherits(r, "try-error")) return(r); return(.ov_qs_old(v2, ...)) }
   } else if (endsWith(tolower(file), ".qs2")) {
     v1 <- paste0(substr(file, 1, nchar(file) - 4L), ".qs")
-    if (file.exists(v1)) { r <- try(qs2::qs_read(v1, ...), silent = TRUE); if (!inherits(r, "try-error")) return(r); return(qs::qread(v1, ...)) }
+    if (file.exists(v1)) { r <- try(qs2::qs_read(v1, ...), silent = TRUE); if (!inherits(r, "try-error")) return(r); return(.ov_qs_old(v1, ...)) }
   }
   stop("ov_qs_read: neither .qs2 nor .qs found for: ", file, call. = FALSE)
 }
@@ -200,9 +207,8 @@ cleanMem <- function() {
 
 # shorthand
 ShowMemoryUse <- function(..., n=30) {
-  require(pryr);
   sink(); # make sure print to screen
-  print(mem_used());
+  print(structure(sum(gc()[, 2]) * 1024^2, class = "object_size"), units = "auto");
   print(sessionInfo());
   print(.ls.objects(..., order.by="Size", decreasing=TRUE, head=TRUE, n=n));
   print(warnings());
@@ -614,10 +620,11 @@ run_func_via_microservice <- function(func, args = list(), timeout_sec = 60) {
     res <- tryCatch(
       callr::r(
         func = function(func, args) {
+          .ov_qs_old <- function(file, ...) { if (!identical(readBin(file, "raw", 4L), as.raw(c(0x0b, 0x0e, 0x0a, 0x0c)))) return(qs2::qs_read(file, ...)); if (requireNamespace("qs", quietly = TRUE)) return(qs::qread(file, ...)); stop(basename(file), " was saved by an earlier version, in a format this R cannot read. Reopen the project on the R it was made with and save it again, or run the analysis again.", call. = FALSE) }
           ov_qs_read <- function(file, ...) {
-            if (file.exists(file)) { r <- try(qs2::qs_read(file, ...), silent = TRUE); if (!inherits(r, "try-error")) return(r); return(qs::qread(file, ...)) }
-            if (endsWith(tolower(file), ".qs")) { v2 <- paste0(substr(file, 1, nchar(file) - 3L), ".qs2"); if (file.exists(v2)) { r <- try(qs2::qs_read(v2, ...), silent = TRUE); if (!inherits(r, "try-error")) return(r); return(qs::qread(v2, ...)) } }
-            else if (endsWith(tolower(file), ".qs2")) { v1 <- paste0(substr(file, 1, nchar(file) - 4L), ".qs"); if (file.exists(v1)) { r <- try(qs2::qs_read(v1, ...), silent = TRUE); if (!inherits(r, "try-error")) return(r); return(qs::qread(v1, ...)) } }
+            if (file.exists(file)) { r <- try(qs2::qs_read(file, ...), silent = TRUE); if (!inherits(r, "try-error")) return(r); return(.ov_qs_old(file, ...)) }
+            if (endsWith(tolower(file), ".qs")) { v2 <- paste0(substr(file, 1, nchar(file) - 3L), ".qs2"); if (file.exists(v2)) { r <- try(qs2::qs_read(v2, ...), silent = TRUE); if (!inherits(r, "try-error")) return(r); return(.ov_qs_old(v2, ...)) } }
+            else if (endsWith(tolower(file), ".qs2")) { v1 <- paste0(substr(file, 1, nchar(file) - 4L), ".qs"); if (file.exists(v1)) { r <- try(qs2::qs_read(v1, ...), silent = TRUE); if (!inherits(r, "try-error")) return(r); return(.ov_qs_old(v1, ...)) } }
             stop("ov_qs_read: neither .qs2 nor .qs found for: ", file, call. = FALSE)
           }
           ov_qs_save <- function(obj, file, ...) { .a <- list(...); for (.k in c("preset", "nthreads", "check_hash")) .a[[.k]] <- NULL; do.call(qs2::qs_save, c(list(object = obj, file = file), .a)); invisible(file) }
@@ -1506,4 +1513,32 @@ GetNetsNameString <- function(){
   # modules load misc_utils.R without utils_coexp_net.R.
   if(!exists("net.stats", envir = .GlobalEnv, inherits = FALSE)) return("");
   paste(rownames(net.stats), collapse="||");
+}
+
+# A ROW'S LABEL IS KEYED BY ITS ROW'S ID, NEVER BY ITS POSITION. A result table is re-sorted after its labels are made (by the adjusted p-value, the
+# significant rows first, a new comparison...), and a label vector kept by position then names another row: the DE table showed one gene's or site's
+# name next to another's ID and link. A label vector is stored with .keyByRow and read with .rowLabels for the rows the table has NOW, so no re-sort,
+# present or future, can separate a name from its row.
+.keyByRow <- function(labels, ids) {
+  labels <- as.character(labels); ids <- as.character(ids)
+  if (length(labels) != length(ids)) {   # labels that cannot be matched to rows: each row is labelled with its ID, never with a guess
+    message(".keyByRow: ", length(labels), " labels for ", length(ids), " rows; the rows are labelled with their IDs")
+    labels <- ids
+  }
+  names(labels) <- ids
+  labels
+}
+# The labels of these rows, in this order. A row the labels do not know is labelled with its ID; an unkeyed vector (a project saved before labels
+# were keyed) is used as it is only when it has one label per row.
+.rowLabels <- function(labels, ids) {
+  ids <- as.character(ids)
+  if (is.null(labels) || length(labels) == 0) return(ids)
+  if (!is.null(names(labels))) {
+    out <- unname(as.character(labels[ids]))
+    unknown <- !(ids %in% names(labels))
+    out[unknown] <- ids[unknown]
+    return(out)
+  }
+  if (length(labels) == length(ids)) return(as.character(labels))
+  ids
 }

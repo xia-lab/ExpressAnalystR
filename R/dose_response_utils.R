@@ -672,6 +672,8 @@ gsoa.fun <- function(file, universe, hits, bmd.res, pval = 1.0, FDR = FALSE){
   
   gs.names <- data.frame(name = gs.rds$term, id = names(gs.rds$sets))
   gs.lib <- gs.rds[["sets"]]
+  # the KEGG sets of fly and worm name their members by locus tag; the universe and the hits are Entrez ids (see .entrezFromLocusTags)
+  gs.lib <- .entrezFromLocusTags(gs.lib, file.path(dirname(file), "locustag.rds"));
   
   # hypergeometic test
   results.test <- multiHyperGeoTest(gs.lib, universe, hits)
@@ -1004,9 +1006,8 @@ GetDRRes <- function(){
   
   res <- c(curv.num, bmd.num)
   
-  #update sig genes
-  dataSet$sig.mat <- dataSet$comp.res[which(rownames(dataSet$comp.res) %in% bmdcalc.res$id),];
-  RegisterData(dataSet);
+  # dataSet$sig.mat stays what the differential test found: every reader of "the significant genes" reads it. The genes with a
+  # benchmark dose are bmdcalc.res (FilterBMDResults), where the benchmark-dose steps read them.
   return(res)  
   
 }

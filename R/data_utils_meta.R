@@ -207,8 +207,13 @@ SetupMetaStats <- function(BHth=0.05, paramSet, analSet){
   #all common genes
   inmex.meta <- ov_qs_read("inmex_meta.qs");
   gene.ids <- rownames(inmex.meta$data);
-  # meta.sig genes
+  # meta.sig genes: the ones the method's own test passed (analSet$meta.mat). meta.mat.all keeps more rows than these for display: every gene
+  # direct merging tested, and for p-value combination, effect-size combination and vote counting every gene a study found significant too (the
+  # union). Its rows are not the meta set: counted as it, the overlap with the studies held genes the test did not pass.
   metade.genes <- rownames(meta.mat);
+  if(!is.null(analSet$meta.mat)){
+    metade.genes <- metade.genes[metade.genes %in% rownames(analSet$meta.mat)];
+  }
   
   # setup individual sig genes & stats
   # that overlap with meta.sig
@@ -223,9 +228,9 @@ SetupMetaStats <- function(BHth=0.05, paramSet, analSet){
     hit.inx <- which(hit.inx); # need to get around NA
     inmex.de[[i]] <- rownames(de.res)[hit.inx];
     
-    # only choose the genes that are also meta sig genes from in
+    # only choose the genes that are also in the table of the meta-analysis from in
     # individual analysis for display
-    de.res <- de.res[metade.genes,];
+    de.res <- de.res[rownames(meta.mat), , drop=FALSE];
     
     fc.mat[,i] <- de.res[,1];
     pval.mat[,i] <- de.res[,2];
@@ -265,8 +270,8 @@ SetupMetaStats <- function(BHth=0.05, paramSet, analSet){
     loss = losses
   );
  
-  fc.mat <- fc.mat[match(rownames(meta.mat), rownames(fc.mat)), ]
-  pval.mat <- pval.mat[match(rownames(meta.mat), rownames(pval.mat)), ]
+  fc.mat <- fc.mat[match(rownames(meta.mat), rownames(fc.mat)), , drop=FALSE]
+  pval.mat <- pval.mat[match(rownames(meta.mat), rownames(pval.mat)), , drop=FALSE]
 
   analSet$fc.mat <- fc.mat;
   analSet$pval.mat <- pval.mat;
@@ -293,12 +298,22 @@ SetupMetaStats <- function(BHth=0.05, paramSet, analSet){
   agree <- if("CombinedTstat" %in% colnames(meta.mat)) .metaDirectionAgreement(fc.mat, meta.mat[, "CombinedTstat"], rownames(meta.mat)) else NULL;
   dat.mat <- do.call(cbind, Filter(Negate(is.null), list(fc.mat, pval.mat, agree, meta.mat))); # R 4.5: cbind() of a data frame with a NULL fails
   dat.mat <- signif(dat.mat, 5);
+  # the table: direct merging tests every gene once, so its table is the genes that pass; the other methods keep every gene a study found
+  # significant beside them (the union), and their last column, Meta_sig, says which of the genes pass the method's own test
+  is.merge <- identical(paramSet$inmex.method, "merge");
+  in.set <- rownames(meta.mat) %in% metade.genes;
+  keep <- if(is.merge) in.set else rep(TRUE, nrow(meta.mat));
+  tbl.ids <- rownames(meta.mat)[keep];
+  dat.mat <- dat.mat[keep, , drop=FALSE];
   # save the result
   if(inmex.meta$id.type == "entrez"){ # row name gene symbols
-    metade.nms <- inmex.meta$gene.symbls[metade.genes];
-    res <- cbind(EntrezID=metade.genes, Name=metade.nms,dat.mat);
+    tbl.nms <- inmex.meta$gene.symbls[tbl.ids];
+    res <- cbind(EntrezID=tbl.ids, Name=tbl.nms,dat.mat);
   }else{
-    res <- cbind(ID=metade.genes, dat.mat);
+    res <- cbind(ID=tbl.ids, dat.mat);
+  }
+  if(!is.merge){
+    res <- cbind(res, Meta_sig=as.character(in.set));
   }
   analSet$meta.res.table <- res;
   fast.write(res, file=paste("meta_sig_genes_", paramSet$inmex.method, ".csv", sep=""), row.names=F);
@@ -328,7 +343,7 @@ PlotCochranQ <- function(imgNm){
     mdata.all <- paramSet$mdata.all;
     inmex.meta <- ov_qs_read("inmex_meta.qs");
     sel.inx <- mdata.all==1;
-    sel.nms <- names(mdata.all)
+    sel.nms <- names(mdata.all)[sel.inx]   # the studies in the meta-analysis only: a study left out is not read
     nbstudies <- sum(sel.inx);
     ES<-array(dim=c(nrow(inmex.meta$data),4,nbstudies));
     cls.lvls <- levels(as.factor(inmex.meta$cls.lbl));
@@ -394,12 +409,22 @@ ApplyMetaAutoScale <- function(apply = "true") {
 PerformBatchCorrection <- function(){
     inmex.meta <- ov_qs_read("inmex_meta.qs")
 
+    # ComBat is given the sample groups, so a difference between the groups is not removed as batch; when every study holds
+    # one group only (or every group sits in one study) it cannot tell the study from the groups and is not run.
+    reading <- .batch.group.reading(inmex.meta$cls.lbl, inmex.meta$data.lbl)
+    msgSet <- readSet(msgSet, "msgSet")
+    if(reading$kind == "confounded"){
+        msgSet$current.msg <- paste("ComBat was not applied.", reading$sentence)
+        saveSet(msgSet, "msgSet")
+        return(invisible(0))
+    }
+
     bridge_in <- ov_bridge_file("in")
     bridge_out <- sub("_in.qs2", "_out.qs2", bridge_in)
     ov_qs_save(list(
       data = inmex.meta$data,
       data.lbl = inmex.meta$data.lbl,
-      cls.lbl = inmex.meta$cls.lbl
+      mod = reading$mod
     ), bridge_in, preset = "fast")
     on.exit(unlink(c(bridge_in, bridge_out)), add = TRUE)
 
@@ -408,12 +433,7 @@ PerformBatchCorrection <- function(){
         setwd(wd)
         require(sva)
         input <- ov_qs_read(bridge_in)
-        dat <- input$data
-        data.lbl <- input$data.lbl
-        cls.lbl <- input$cls.lbl
-        pheno <- data.frame(cbind(cls.lbl, data.lbl))
-        modcombat <- model.matrix(~1, data = pheno)
-        result <- ComBat(dat = dat, batch = data.lbl, mod = modcombat,
+        result <- ComBat(dat = input$data, batch = input$data.lbl, mod = input$mod,
                          par.prior = TRUE, prior.plots = FALSE)
         ov_qs_save(result, bridge_out, preset = "fast")
       },
@@ -426,6 +446,10 @@ PerformBatchCorrection <- function(){
     inmex.meta$data <- corrected_data
     ov_qs_save(inmex.meta, "inmex_meta.qs")
     .finalizeBatchCorrection();
+    msgSet$current.msg <- paste0("ComBat was applied with the sample groups kept in the model. ", reading$sentence,
+        if(nzchar(reading$sentence)) " " else "",
+        "The corrected table is for plots and export; each study is tested on its own values.")
+    saveSet(msgSet, "msgSet")
     return(dataSets);
 }
 

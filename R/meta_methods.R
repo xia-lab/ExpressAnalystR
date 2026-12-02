@@ -436,14 +436,14 @@ PerformMetaEffectSize<- function(method="rem", BHth=0.05){
   
   # now keep only genes with at least on sig (in one study or meta analysis)
   inx <- union(listgd[[(nbstudies+1)]], listgd[[(nbstudies+2)]]);
-  es.mat <- es.mat[inx,];
+  es.mat <- es.mat[inx, , drop = FALSE];
   
   #sort
   ord.inx <- order(abs(es.mat[, "Pval"]), decreasing = F);
-  es.mat<-signif(es.mat[ord.inx,],5);
+  es.mat<-signif(es.mat[ord.inx, , drop = FALSE],5);
   
   sig.inx <- which(es.mat[,"Pval"]<=BHth);
-  analSet$meta.mat <- es.mat[sig.inx, ];
+  analSet$meta.mat <- es.mat[sig.inx, , drop = FALSE];
   analSet$meta.mat.all <- es.mat;
   analSet$effectsize.mat <- es.mat;
   print(head(analSet$effectsize.mat));
@@ -529,14 +529,14 @@ PerformPvalCombination <- function(method="stouffer", BHth=0.05){
   
   # now keep only genes with at least on sig (in one study or meta analysis)
   inx <- union(listgd[[(nbstudies+1)]], listgd[[(nbstudies+2)]]);
-  pc.mat <- pc.mat[inx,];
+  pc.mat <- pc.mat[inx, , drop = FALSE];
   
   #sort
   ord.inx <- order(pc.mat[, "CombinedPval"], decreasing = F);
-  pc.mat<-signif(pc.mat[ord.inx,],5);
+  pc.mat<-signif(pc.mat[ord.inx, , drop = FALSE],5);
   
   sig.inx <- which(pc.mat[, "CombinedPval"]<=BHth);
-  analSet$meta.mat <- pc.mat[sig.inx, ];
+  analSet$meta.mat <- pc.mat[sig.inx, , drop = FALSE];
   analSet$meta.mat.all <- pc.mat;
   analSet$metap.mat <- pc.mat;
 
@@ -605,7 +605,7 @@ PerformVoteCounting <- function(BHth = 0.05, minVote){
   vote.any.inx <- vote.any > 0;
   
   # return results with at least one vote
-  vc.mat <- vc.mat[vote.any.inx, ];
+  vc.mat <- vc.mat[vote.any.inx, , drop = FALSE];
   
   #sort
   ord.inx <- order(abs(vc.mat[, "VoteCounts"]), decreasing = T);
@@ -613,7 +613,7 @@ PerformVoteCounting <- function(BHth = 0.05, minVote){
   ov_qs_save(vc.mat, "allMeta.mat.qs");
 
   sig.inx <- unname(abs(vc.mat[,"VoteCounts"]) >= minVote); 
-  df <- data.frame(vc.mat[sig.inx, ]);
+  df <- data.frame(vc.mat[sig.inx, , drop = FALSE]);
   colnames(df) <- c("VoteCounts");
   analSet$meta.mat <- df;
   analSet$meta.mat.all <- vc.mat;
@@ -653,8 +653,24 @@ PerformMetaMerge<-function(BHth=0.05){
   # prepare for meta-stats
   # calculate sig genes for individual analysis
   shared.names <- rownames(inmex.meta$data);
-  
-  res.limma <- PerformLimma(inmex.meta$data, as.factor(inmex.meta$cls.lbl));
+
+  # The merged table is tested as it was measured, with the study as a term of the model (group + study): the table ComBat
+  # corrected (and auto-scaled) is for plots and export, and testing it as if it were measured leaves the study out of the model.
+  test.data <- inmex.meta$data;
+  if(file.exists("inmex.meta.orig.qs")){
+    orig <- ov_qs_read("inmex.meta.orig.qs");
+    if(all(rownames(test.data) %in% rownames(orig$data)) && all(colnames(test.data) %in% colnames(orig$data)))
+      test.data <- orig$data[rownames(test.data), colnames(test.data), drop=FALSE];
+  }
+  group <- as.factor(inmex.meta$cls.lbl);
+  reading <- .batch.group.reading(group, inmex.meta$data.lbl);
+  msgSet <- readSet(msgSet, "msgSet");
+  if(reading$kind == "confounded"){
+    msgSet$current.msg <- paste("Direct merging was not run, because the study cannot be adjusted for.", reading$sentence);
+    saveSet(msgSet, "msgSet");
+    return(0);
+  }
+  res.limma <- PerformLimma(test.data, group, inmex.meta$data.lbl);
   res.all <- GetLimmaResTable(res.limma$fit.obj);
   
   ord.inx <- order(res.all$adj.P.Val, decreasing=F);
@@ -663,7 +679,7 @@ PerformMetaMerge<-function(BHth=0.05){
   colnames(dm.mat) <- c("AverageFc", "Pval");
   
   sig.inx <- which(dm.mat[,"Pval"] <= BHth);
-  analSet$meta.mat <- dm.mat[sig.inx,];
+  analSet$meta.mat <- dm.mat[sig.inx, , drop = FALSE];
   analSet$meta.mat.all <- dm.mat;
   #saveSet(analSet, "analSet");
   saveSet(paramSet, "paramSet");
@@ -673,6 +689,13 @@ PerformMetaMerge<-function(BHth=0.05){
 
   saveSet(res[[1]], "paramSet");
   saveSet(res[[2]], "analSet");
+
+  msgSet <- readSet(msgSet, "msgSet");
+  msgSet$current.msg <- paste0("Direct merging tested the merged table as it was measured, before any batch correction",
+      if(nlevels(factor(inmex.meta$data.lbl)) > 1) ", with the study as a term of the model (group + study)" else "", ". ",
+      reading$sentence, if(nzchar(reading$sentence)) " " else "",
+      if(isTRUE(paramSet$performedBatch)) "The batch-corrected table is for plots and export, not for this test." else "");
+  saveSet(msgSet, "msgSet");
 
   return(saveSet(res[[2]], "analSet", length(sig.inx)));
 }
@@ -887,7 +910,7 @@ combinePvals <- function(pvalonesided,nrep,BHth=0.05, method) {
   
   if(method=="stouffer"){
     statpvalc=-unlist(lapply(rep(1:length(as.vector(pvalonesided[[1]])), 1), function(x) fstatmeta(x)));
-    rpvalpvalc=2*(1-pnorm(abs(statpvalc)));
+    rpvalpvalc=2*pnorm(-abs(statpvalc)); # not 2*(1-pnorm(abs(z))): that is exactly 0 beyond |z| of 8.3, and PerformPvalCombination then replaces a 0 by half the smallest p of the table
   }else{ # fisher
     data <- data.frame(pvalonesided);
     #data[data == 0] <- 1*10^-10;
@@ -1035,6 +1058,10 @@ DoMetaSigUpdate <- function(BHth=0.05,fc.val=0){
     analSet$meta.mat.all <- meta.mat.all;
     analSet$meta.mat <- meta.mat;
     analSet$meta.sig.count <- nrow(meta.mat);  # Store sig count for Arrow export
+
+    # the meta set (the overlap with the studies, the Meta_sig column of meta_sig_genes_<method>.csv) is the genes that pass the thresholds just set
+    res <- SetupMetaStats(BHth, paramSet, analSet);
+    analSet <- res[[2]];
 
     if(paramSet$meta.method == "metap"){
         paramSet$metap.bhth <- BHth;
