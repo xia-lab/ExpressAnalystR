@@ -30,10 +30,6 @@ my.prepare.list.heatmap.json <- function(dataSet){
   expval <- 0;
   expval <- sum(dat);
 
-  # scale each gene 
-  # now pearson and euclidean will be the same after scaleing
-  dat.dist <- dist(dat); 
-  
   orig.smpl.nms <- colnames(dat);
   orig.gene.nms <- rownames(dat);
   

@@ -89,27 +89,37 @@ my.prepare.heatmap.json <- function(dataSet, displayOpt="sig"){
   #all genes
   dat <- t(scale(t(data.stat[all.ids, , drop=F])));
   
-  # now pearson and euclidean will be the same after scaling
-  dat.dist <- dist(dat); 
-  
   orig.smpl.nms <- colnames(dat);
   orig.gene.nms <- rownames(dat);
   # each row's own p-value and fold change, found by its ID: the rows above are in IQR, p-value or table order, not in res.tbl's
   stat.pvals <- unname(stat.pvals[match(orig.gene.nms, rownames(res.tbl))]);
   stat.fc <- unname(stat.fc[match(orig.gene.nms, rownames(res.tbl))]);
   
+  # Above the cap the features are shown in p-value order and are not clustered; the samples still are.
+  cluster.features <- nrow(dat) <= .heatmap.max.clust.features;
+  if(!cluster.features){
+    rankPval <- order(stat.pvals);
+    dat <- dat[rankPval, , drop = FALSE];
+    orig.gene.nms <- orig.gene.nms[rankPval];
+    stat.pvals <- stat.pvals[rankPval];
+    stat.fc <- stat.fc[rankPval];
+  }
+  
   # do clustering and save cluster info
   # convert order to rank (score that can used to sort) 
+  # now pearson and euclidean will be the same after scaling
   if(nrow(dat)> 1){
-    dat.dist <- dist(dat);
-    gene.ward.ord <- fastcluster::hclust(dat.dist, "ward.D")$order;
-    gene.ward.rk <- match(orig.gene.nms, orig.gene.nms[gene.ward.ord]);
-    gene.ave.ord <- fastcluster::hclust(dat.dist, "ave")$order;
-    gene.ave.rk <- match(orig.gene.nms, orig.gene.nms[gene.ave.ord]);
-    gene.single.ord <- fastcluster::hclust(dat.dist, "single")$order;
-    gene.single.rk <- match(orig.gene.nms, orig.gene.nms[gene.single.ord]);
-    gene.complete.ord <- fastcluster::hclust(dat.dist, "complete")$order;
-    gene.complete.rk <- match(orig.gene.nms, orig.gene.nms[gene.complete.ord]);
+    if(cluster.features){
+      dat.dist <- dist(dat);
+      gene.ward.ord <- fastcluster::hclust(dat.dist, "ward.D")$order;
+      gene.ward.rk <- match(orig.gene.nms, orig.gene.nms[gene.ward.ord]);
+      gene.ave.ord <- fastcluster::hclust(dat.dist, "ave")$order;
+      gene.ave.rk <- match(orig.gene.nms, orig.gene.nms[gene.ave.ord]);
+      gene.single.ord <- fastcluster::hclust(dat.dist, "single")$order;
+      gene.single.rk <- match(orig.gene.nms, orig.gene.nms[gene.single.ord]);
+      gene.complete.ord <- fastcluster::hclust(dat.dist, "complete")$order;
+      gene.complete.rk <- match(orig.gene.nms, orig.gene.nms[gene.complete.ord]);
+    }
     
     dat.dist <- dist(t(dat));
     smpl.ward.ord <- fastcluster::hclust(dat.dist, "ward.D")$order;
@@ -130,12 +140,16 @@ my.prepare.heatmap.json <- function(dataSet, displayOpt="sig"){
   
   gene.cluster <- list(
     pval = stat.pvals, 
-    fc = stat.fc,
-    ward = gene.ward.rk,
-    average = gene.ave.rk,
-    single = gene.single.rk,
-    complete = gene.complete.rk
+    fc = stat.fc
   );
+  if(cluster.features){
+    gene.cluster <- c(gene.cluster, list(
+      ward = gene.ward.rk,
+      average = gene.ave.rk,
+      single = gene.single.rk,
+      complete = gene.complete.rk
+    ));
+  }
   
   sample.cluster <- list(
     ward = smpl.ward.rk,
@@ -252,6 +266,9 @@ my.prepare.heatmap.json <- function(dataSet, displayOpt="sig"){
     );
   }
   json.res[["sigInx"]] <- sig.inx;
+  if(!cluster.features){
+    json.res[["gene.cluster.note"]] <- .heatmap.cluster.note(nrow(res));
+  }
   return(json.res);
 }
 
@@ -351,17 +368,31 @@ my.prepare.metadata.heatmap.json <- function(dataSet,displayOpt="sig"){
   orig.smpl.nms <- colnames(dat);
   orig.gene.nms <- rownames(dat);
   
+  # Above the cap the features are shown in p-value order and are not clustered; the samples still are.
+  cluster.features <- nrow(dat) <= .heatmap.max.clust.features;
+  if(!cluster.features){
+    rankPval <- order(stat.pvals);
+    dat <- dat[rankPval, , drop = FALSE];
+    orig.gene.nms <- orig.gene.nms[rankPval];
+    stat.pvals <- stat.pvals[rankPval];
+    stat.fc <- stat.fc[rankPval];
+    anot.res <- lapply(anot.res, function(x) x[rankPval]);
+    sig.inx <- which(rownames(dat) %in% rownames(meta.mat)) -1;
+  }
+  
   # do clustering and save cluster info
   if(nrow(dat)> 1){
-    dat.dist <- dist(dat);
-    gene.ward.ord <- hclust(dat.dist, "ward.D")$order;
-    gene.ward.rk <- match(orig.gene.nms, orig.gene.nms[gene.ward.ord]);
-    gene.ave.ord <- hclust(dat.dist, "ave")$order;
-    gene.ave.rk <- match(orig.gene.nms, orig.gene.nms[gene.ave.ord]);
-    gene.single.ord <- hclust(dat.dist, "single")$order;
-    gene.single.rk <- match(orig.gene.nms, orig.gene.nms[gene.single.ord]);
-    gene.complete.ord <- hclust(dat.dist, "complete")$order;
-    gene.complete.rk <- match(orig.gene.nms, orig.gene.nms[gene.complete.ord]);
+    if(cluster.features){
+      dat.dist <- dist(dat);
+      gene.ward.ord <- hclust(dat.dist, "ward.D")$order;
+      gene.ward.rk <- match(orig.gene.nms, orig.gene.nms[gene.ward.ord]);
+      gene.ave.ord <- hclust(dat.dist, "ave")$order;
+      gene.ave.rk <- match(orig.gene.nms, orig.gene.nms[gene.ave.ord]);
+      gene.single.ord <- hclust(dat.dist, "single")$order;
+      gene.single.rk <- match(orig.gene.nms, orig.gene.nms[gene.single.ord]);
+      gene.complete.ord <- hclust(dat.dist, "complete")$order;
+      gene.complete.rk <- match(orig.gene.nms, orig.gene.nms[gene.complete.ord]);
+    }
     
     dat.dist <- dist(t(dat));
     smpl.ward.ord <- hclust(dat.dist, "ward.D")$order;
@@ -381,12 +412,16 @@ my.prepare.metadata.heatmap.json <- function(dataSet,displayOpt="sig"){
   
   gene.cluster <- list(
     pval = stat.pvals,
-    fc = stat.fc, 
-    ward = gene.ward.rk,
-    average = gene.ave.rk,
-    single = gene.single.rk,
-    complete = gene.complete.rk
+    fc = stat.fc
   );
+  if(cluster.features){
+    gene.cluster <- c(gene.cluster, list(
+      ward = gene.ward.rk,
+      average = gene.ave.rk,
+      single = gene.single.rk,
+      complete = gene.complete.rk
+    ));
+  }
   
   sample.cluster <- list(
     ward = smpl.ward.rk,
@@ -460,6 +495,9 @@ my.prepare.metadata.heatmap.json <- function(dataSet,displayOpt="sig"){
     data = res,
     sigInx = sig.inx
   );
+  if(!cluster.features){
+    json.res[["gene.cluster.note"]] <- .heatmap.cluster.note(nrow(res));
+  }
 
   return(json.res);
 }

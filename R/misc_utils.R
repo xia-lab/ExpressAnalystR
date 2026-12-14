@@ -882,6 +882,23 @@ AddErrMsg <- function(msg){
 }
 
 
+# Clustering the features of an interactive heatmap needs a distance matrix of n * n / 2 numbers,
+# built four times over (about 0.4 GB at 10,000 features, 90 GB at 150,000). Above this many
+# features they are shown in p-value order and not clustered; the samples are still clustered.
+.heatmap.max.clust.features <- 10000;
+
+# The sentence an interactive heatmap carries when its features were not clustered; it is also
+# sent to the message log. n.features is the number of features the heatmap shows.
+.heatmap.cluster.note <- function(n.features, max.features = .heatmap.max.clust.features){
+  note <- paste0("Features were not clustered: the heatmap has ", formatC(n.features, format = "d", big.mark = ","),
+                 " features and clustering is limited to ", formatC(max.features, format = "d", big.mark = ","),
+                 ". Features are shown in p-value order; samples are clustered.");
+  if(exists("AddMsg", mode = "function")){
+    AddMsg(note);
+  }
+  return(note);
+}
+
 rowcolFt =  function(x, fac, var.equal, which = 1L) {
   
   if(!(which %in% c(1L, 2L)))
