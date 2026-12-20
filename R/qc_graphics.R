@@ -645,7 +645,8 @@ qc.pcaplot <- function(dataSet, x, imgNm, dpi=default.dpi, format="png", interac
 
     # Calculate variance importance for irlba (not included by default)
     variance_explained <- pca$sdev^2
-    total_variance <- sum(variance_explained)
+    # the share of all the variance in the data, as summary(prcomp) gives it: over the few components computed, the shares added up to 100%
+    total_variance <- if (!is.null(pca$totalvar)) pca$totalvar else sum(apply(data_matrix, 2, stats::var))
     prop_var <- variance_explained / total_variance
     cum_var <- cumsum(prop_var)
 
