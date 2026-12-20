@@ -86,6 +86,8 @@ RemoveDuplicates <- function(data, lvlOpt, quiet=T, paramSet, msgSet){
     uniq.dupnms <- unique(dup.nms);
     uniq.duplen <- length(uniq.dupnms);
     
+    # a cell with no value in any of the duplicates stays missing: the mean gave NaN, the maximum -Inf and the sum 0
+    merge_col <- function(fun) function(x) if(all(is.na(x))) NA_real_ else fun(x, na.rm=T);
     for(i in 1:uniq.duplen){
       nm <- uniq.dupnms[i];
       hit.inx.all <- which(all.nms == nm);
@@ -93,13 +95,13 @@ RemoveDuplicates <- function(data, lvlOpt, quiet=T, paramSet, msgSet){
       
       # average the whole sub matrix 
       if(lvlOpt == "mean"){
-        uniq.data[hit.inx.uniq, ]<- apply(data[hit.inx.all,,drop=F], 2, mean, na.rm=T);
+        uniq.data[hit.inx.uniq, ]<- apply(data[hit.inx.all,,drop=F], 2, merge_col(mean));
       }else if(lvlOpt == "median"){
-        uniq.data[hit.inx.uniq, ]<- apply(data[hit.inx.all,,drop=F], 2, median, na.rm=T);
+        uniq.data[hit.inx.uniq, ]<- apply(data[hit.inx.all,,drop=F], 2, merge_col(median));
       }else if(lvlOpt == "max"){
-        uniq.data[hit.inx.uniq, ]<- apply(data[hit.inx.all,,drop=F], 2, max, na.rm=T);
+        uniq.data[hit.inx.uniq, ]<- apply(data[hit.inx.all,,drop=F], 2, merge_col(max));
       }else{ # sum
-        uniq.data[hit.inx.uniq, ]<- apply(data[hit.inx.all,,drop=F], 2, sum, na.rm=T);
+        uniq.data[hit.inx.uniq, ]<- apply(data[hit.inx.all,,drop=F], 2, merge_col(sum));
       }
     }
     if(!quiet){
