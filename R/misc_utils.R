@@ -1078,13 +1078,26 @@ gm_mean <- function(x, na.rm=TRUE){
 }
 
 
+# Text to numbers. A number written with thousands separators ("1,522", as Excel exports a formatted cell)
+# is that number, not a missing value; any other text is NA, as with as.numeric.
+.text.to.number <- function(x){
+  if(is.factor(x)){
+    x <- as.character(x);
+  }
+  if(is.character(x)){
+    inx <- grepl("^\\s*[+-]?[1-9][0-9]{0,2}(,[0-9]{3})+(\\.[0-9]+)?\\s*$", x);
+    x[inx] <- gsub(",", "", x[inx], fixed=TRUE);
+  }
+  return(as.numeric(x));
+}
+
 # obtain a numeric matrix, exclude comments if any
 .to.numeric.mat <- function(dat1){
   to_numeric_column <- function(vec){
     if(inherits(vec, "integer64")){
       return(as.numeric(as.character(vec)))
     }
-    as.numeric(vec)
+    .text.to.number(vec)
   }
 
 
