@@ -109,6 +109,7 @@ PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, f
   msgSet$current.msg <- c(msgSet$current.msg, diag.filtered)
   saveSet(msgSet, "msgSet")
 
+  pre.logged <- FALSE; up.log <- FALSE   # for data.state: this run logged the values itself / the values came already on a log scale
   if (dataSet$type == "prot") {
     diag.prot <- paste0("Diagnostic before normalization (prot): norm.opt=", norm.opt,
                         " rows=", nrow(data), " cols=", ncol(data))
@@ -116,6 +117,7 @@ PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, f
     saveSet(msgSet, "msgSet")
     if (islog == "true" || norm.opt == "Rlr" || norm.opt == "Loess") {
       data <- NormalizeData(data, "log", "NA", "NA")
+      pre.logged <- TRUE
       msg  <- paste(norm.msg, msg)
     }
   }
@@ -140,6 +142,7 @@ PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, f
     non.int  <- length(fin) > 0 && mean(abs(fin - round(fin)) > 1e-8) > 0.5
     small    <- length(fin) > 0 && max(abs(fin)) < 50
     is.log   <- has.neg || (non.int && small)
+    up.log   <- is.log
 
     # Override ONLY when the requested method is INVALID for this data, never merely
     # because another method might suit it better. Rewriting a valid request would change
@@ -178,6 +181,7 @@ PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, f
     if (all(is.finite(qx)) && (qx[5] > 100 || (qx[6] - qx[1] > 50 && qx[2] > 0))) {
       data <- NormalizeData(data, "log", "NA", "NA")
       if (length(data) == 1) return(0)
+      pre.logged <- TRUE
       msg <- paste(msg, "Input intensities are on a linear scale; they were log2-transformed.", collapse = " ")
       assign(".OmicsVerse.norm.autoswitch",
              paste0("The intensities are on a linear scale (99th percentile ", format(signif(qx[5], 3), big.mark = ","),
@@ -270,6 +274,15 @@ PerformNormalization <- function(dataName, norm.opt, var.thresh, count.thresh, f
   }
 
   dataSet$data.norm <- data
+  # What this run did to the scale of the values, kept beside the table so a later step reads it and does not guess it from the numbers. Only what this function itself decided or was told.
+  logged <- pre.logged || norm.opt %in% c("log", "vsn", "logcount", "RLE", "TMM", "MORlog", "clr", "LogNorm", "upperquartile")
+  in.scale <- if (identical(as.character(dataSet$type)[1], "count")) { if (up.log) "log" else "counts" }
+              else if (pre.logged || norm.opt %in% c("log", "vsn", "LogNorm")) "intensity"
+              else if (identical(dataSet$type, "array") && norm.opt %in% c("none", "quantile")) "log"   # the linear-scale test above found a log scale
+              else "other"
+  dataSet$data.state <- list(input.scale = in.scale,
+                             scale = if (logged || identical(in.scale, "log")) "log" else if (identical(norm.opt, "CrNorm")) "other" else in.scale,
+                             transform = if (logged) "log2" else "none", normalization = norm.opt, batch.removed = FALSE, as.is = FALSE)
   fast.write(sanitizeSmallNumbers(data), file = "data_normalized.csv")
   ov_qs_save(data, file = "data.stat.qs")
 
@@ -1091,6 +1104,7 @@ PerformExpressBatchCorrection <- function(dataName, batchVar, groupVar = NULL) {
   # Update the active dataSet in the R session
   activeDataSet <- readDataset(dataName)
   activeDataSet$data.norm <- dataSet$data.norm
+  if (is.list(activeDataSet$data.state)) activeDataSet$data.state$batch.removed <- TRUE   # the record of the processed table says the batch was taken out
   RegisterData(activeDataSet)
 
   # Update message
