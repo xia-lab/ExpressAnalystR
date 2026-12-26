@@ -465,7 +465,7 @@ RestoreMetaData <- function(){
     inmex.meta.orig <- ov_qs_read("inmex.meta.orig.qs");
     .safe_qsave(inmex.meta.orig, "inmex_meta.qs");
     #message("[MetaQC] RestoreMetaData: restoring datasets from original matrix");
-    .update.datasets.from.meta(inmex.meta.orig);
+    .update.datasets.from.meta(inmex.meta.orig, batch.removed = FALSE);
     paramSet <- readSet(paramSet, "paramSet");
     paramSet$performedBatch <- FALSE;
     saveSet(paramSet, "paramSet");
@@ -473,7 +473,7 @@ RestoreMetaData <- function(){
     return(1);
 }
 
-.update.datasets.from.meta <- function(meta.obj){
+.update.datasets.from.meta <- function(meta.obj, batch.removed = NULL){
     if(is.null(meta.obj) || is.null(meta.obj$data) || is.null(meta.obj$data.lbl)){
         return(0);
     }
@@ -516,6 +516,7 @@ RestoreMetaData <- function(){
         if(!is.null(dataSet$data)){
             dataSet$data <- adj;
         }
+        if(!is.null(batch.removed) && is.list(dataSet$data.state)) dataSet$data.state$batch.removed <- batch.removed;   # the record of the processed table says whether the batch was taken out
         #message(paste("[MetaQC] Updated dataset", dataName, "with", ncol(adj), "samples"));
         RegisterData(dataSet);
     }
@@ -528,7 +529,7 @@ RestoreMetaData <- function(){
     }
     inmex.meta <- ov_qs_read("inmex_meta.qs");
     #message("[MetaQC] FinalizeBatchCorrection: updating datasets from merged matrix");
-    .update.datasets.from.meta(inmex.meta);
+    .update.datasets.from.meta(inmex.meta, batch.removed = TRUE);
     paramSet <- readSet(paramSet, "paramSet");
     paramSet$performedBatch <- TRUE;
     saveSet(paramSet, "paramSet");
