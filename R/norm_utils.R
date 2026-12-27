@@ -289,7 +289,7 @@ PerformFiltering <- function(dataSet, var.thresh, count.thresh, filterUnmapped, 
     anot.id <- ov_qs_read("annotation.qs");
     hit.inx <- !is.na(anot.id);
     rownames(data1)[hit.inx] <- anot.id[hit.inx];
-    res <- RemoveDuplicates(data1, "mean", quiet=T, paramSet, msgSet);
+    res <- RemoveDuplicates(data1, .dup.merge.opt(dataSet$type, dataSet$dup.opt), quiet=T, paramSet, msgSet);
     data1 <- res[[1]];
     msgSet <- res[[2]];
     raw.data.anot <- data1;

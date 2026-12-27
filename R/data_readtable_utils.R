@@ -21,6 +21,9 @@
 #'
 #' @author Guangyan Zhou \email{guangyan.zhou@mail.mcgill.ca}
 #' @details Additional details about the function, if needed.
+#' @param dataType "count", "array" or "prot"; decides how rows with the same ID are merged.
+#' @param dupOpt How rows with the same ID are merged: "auto" (default) takes the sum for counts and the mean for
+#'   everything else; "mean" takes the mean for all data types, as earlier versions did; "sum" always takes the sum.
 #'
 #' @examples
 #' \dontrun{
@@ -31,7 +34,7 @@
 #' @export
 #' @license MIT License
 
-ReadTabExpressData <- function(fileName, metafileName="",metaContain="true",oneDataAnalType="default", path="") {
+ReadTabExpressData <- function(fileName, metafileName="",metaContain="true",oneDataAnalType="default", path="", dataType="NA", dupOpt="auto") {
   dataSet <- .readTabData(paste0(path, fileName));
   if(is.null(dataSet)){
     return(0);
@@ -88,6 +91,7 @@ ReadTabExpressData <- function(fileName, metafileName="",metaContain="true",oneD
   int.mat <- int.mat[,match(rownames(meta.info$meta.info),colnames(int.mat))]
   dataSet$data <- NULL;
   dataSet$name <- fileName;
+  dataSet$dup.opt <- dupOpt;
   ov_qs_save(int.mat, "int.mat.qs");
   msg <- paste("a total of ", ncol(int.mat), " samples and ", nrow(int.mat), " features were found");
   # remove NA, null
@@ -144,10 +148,12 @@ ReadTabExpressData <- function(fileName, metafileName="",metaContain="true",oneD
   # normally summarizes to unique gene level — is skipped or fails.
   if (anyDuplicated(rownames(data.proc))) {
     n.dup <- sum(duplicated(rownames(data.proc)));
-    res <- RemoveDuplicates(data.proc, "mean", quiet=TRUE, paramSet, msgSet);
+    dup.opt <- .dup.merge.opt(dataType, dupOpt);
+    read.msg <- msgSet$current.msg; # RemoveDuplicates reads the saved messages again
+    res <- RemoveDuplicates(data.proc, dup.opt, quiet=TRUE, paramSet, msgSet);
     data.proc <- res[[1]]; msgSet <- res[[2]];
-    msgSet$current.msg <- paste0(msgSet$current.msg,
-      "; ", n.dup, " duplicate feature ID(s) collapsed (mean) — check input for Excel date-mangled gene symbols (e.g. 01-Mar).");
+    msgSet$current.msg <- paste0(read.msg,
+      "; ", n.dup, " row(s) with a repeated ID were merged by their ", dup.opt, ". If this is not expected, check for gene symbols changed to dates by Excel (e.g. 01-Mar).");
   }
 
   # save processed data for download user option
@@ -186,6 +192,12 @@ ReadTabExpressData <- function(fileName, metafileName="",metaContain="true",oneD
   return(RegisterData(dataSet));
 }
 
+# How rows with the same ID are merged: counts are added up, other values are averaged.
+.dup.merge.opt <- function(dataType="NA", dupOpt="auto") {
+  if (!is.null(dupOpt) && dupOpt %in% c("mean", "sum")) return(dupOpt);
+  if (identical(dataType, "count")) "sum" else "mean";
+}
+
 SetExcludedSamples <- function(samples = character(0), append = TRUE) {
   paramSet <- readSet(paramSet, "paramSet")
   if (is.null(paramSet$excluded.samples)) {
@@ -209,8 +221,8 @@ ClearExcludedSamples <- function() {
 }
 
 ReadTabExpressDataWithExclude <- function(fileName, metafileName="", metaContain="true",
-                                          oneDataAnalType="default", path="", exclude.samples=NULL) {
-  res <- ReadTabExpressData(fileName, metafileName, metaContain, oneDataAnalType, path)
+                                          oneDataAnalType="default", path="", exclude.samples=NULL, dataType="NA", dupOpt="auto") {
+  res <- ReadTabExpressData(fileName, metafileName, metaContain, oneDataAnalType, path, dataType, dupOpt)
   if (identical(res, 0)) {
     return(0)
   }
