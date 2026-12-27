@@ -1105,3 +1105,16 @@ PerformExpressBatchCorrection <- function(dataName, batchVar, groupVar = NULL) {
   print(paste("BATCH CORRECTION FINALIZE: Done (", numBatches, " batches )"))
   return(1)
 }
+
+# Do the uploaded values look log-scaled already? Asked on the data check page, before normalization.
+# Returns c(1 or 0, minimum, maximum). Raw intensities reach far above 50; whole numbers only are counts.
+CheckDataLogScale <- function(dataName=""){
+  fl <- if(file.exists("orig.data.anot.qs")) "orig.data.anot.qs" else "data.raw.qs";
+  v <- suppressWarnings(as.numeric(as.matrix(ov_qs_read(fl))));
+  v <- v[is.finite(v)];
+  if(length(v) == 0){
+    return(c(0, 0, 0));
+  }
+  logged <- min(v) > -50 && max(v) < 50 && any(v != round(v));
+  return(c(as.numeric(logged), min(v), max(v)));
+}
