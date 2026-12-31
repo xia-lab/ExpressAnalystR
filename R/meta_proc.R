@@ -268,6 +268,16 @@ CheckDataType <- function(dataName, type){
 
 }
 
+.data.path <- function(name, module.nm, dataName){
+  if(module.nm == "metadata") paste0(dataName, "_data/", name) else name
+}
+
+# The annotated table before any missing-value removal
+.unremoved.data <- function(module.nm, dataName){
+  nm <- if(file.exists(.data.path("data.unremoved.qs", module.nm, dataName))) "data.unremoved.qs" else "data.annotated.qs"
+  readDataQs(nm, module.nm, dataName)
+}
+
 #' Remove Variables with High Missing Percentage
 #'
 #' This function removes variables (columns) from the dataset that have a high percentage of missing values.
@@ -293,7 +303,9 @@ RemoveMissingPercent <- function(dataName="", percent=perct){
   if(paramSet$anal.type=="onedata"){
   data.annotated <- ov_qs_read("orig.data.anot.qs")
   }else{
-  data.annotated <- readDataQs("data.annotated.qs", paramSet$anal.type, dataName);
+  # always from the table before any removal, so a looser threshold brings features back
+  data.annotated <- .unremoved.data(paramSet$anal.type, dataName);
+  saveDataQs(data.annotated, "data.unremoved.qs", paramSet$anal.type, dataName);
   }
   
   int.mat <- data.annotated;
@@ -304,6 +316,8 @@ RemoveMissingPercent <- function(dataName="", percent=perct){
   }
 
   saveDataQs(data.annotated, "data.annotated.qs", paramSet$anal.type, dataName);
+  # read, once, by the imputation that follows
+  saveDataQs(data.annotated, "data.removed.qs", paramSet$anal.type, dataName);
   RegisterData(dataSet);
 }
 
@@ -329,11 +343,19 @@ ImputeMissingVar <- function(dataName="", method="min"){
   dataSet <- readDataset(dataName);
   msgSet <- readSet(msgSet, "msgSet"); 
   paramSet <- readSet(paramSet, "paramSet"); 
-  data.annotated <- readDataQs("data.annotated.qs", paramSet$anal.type, dataName);
+  # the result of the removal made just before this call, otherwise the table before any removal
+  removed <- .data.path("data.removed.qs", paramSet$anal.type, dataName);
+  if(file.exists(removed)){
+    data.annotated <- readDataQs("data.removed.qs", paramSet$anal.type, dataName);
+    unlink(removed);
+  }else{
+    data.annotated <- .unremoved.data(paramSet$anal.type, dataName);
+  }
   row.nms <- rownames(data.annotated);
   current.msg <- msgSet$curren.msg;
   int.mat <- data.annotated;
   new.mat <- NULL;
+  set.seed(123)   # the same choice gives the same table (PPCA draws random numbers)
 
   if(method=="exclude"){
     good.inx<-apply(is.na(int.mat), 1, sum)==0

@@ -42,6 +42,7 @@ PerformDataAnnot <- function(dataName="", org="hsa", dataType="array", idType="e
   paramSet$data.idType <- idType;
   
   dataSet$type <- dataType;
+  unlink(c("data.unremoved.qs", "data.removed.qs"));   # a new annotation is a new input
   dataSet$id.orig <- dataSet$id.current <- idType;
   dataSet$annotated <- F;
   # should not contain duplicates, however sanity check
@@ -180,6 +181,7 @@ PerformDataAnnot <- function(dataName="", org="hsa", dataType="array", idType="e
   if(length(missNum)>0){
     RemoveMissingPercent(dataSet$name, 0.5)
     ImputeMissingVar(dataSet$name, method="min")
+    file.copy("data.annotated.qs", "data.unremoved.qs", overwrite = TRUE)
   }else{
     ov_qs_save(data.anot, file="data.missed.qs");
   }
@@ -380,6 +382,8 @@ AnnotateGeneData <- function(dataName, org, lvlOpt, idtype){
   }
   
   saveDataQs(data.annotated, "data.annotated.qs", paramSet$anal.type, dataName);
+  saveDataQs(data.annotated, "data.unremoved.qs", paramSet$anal.type, dataName);
+  unlink(.data.path("data.removed.qs", paramSet$anal.type, dataName));
   msgSet$current.msg <- msg;
   saveSet(msgSet, "msgSet");
   saveSet(paramSet, "paramSet");
