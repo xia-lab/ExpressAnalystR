@@ -518,12 +518,18 @@ PlotCEMiTreatmentHeatmap <- function(factorName,
                paste(available_cols[available_cols != "SampleName"], collapse=", "));
       }
     }
-    fac <- as.factor(fac)
+    # a measured variable (age, BMI: numbers with more than six different values) is correlated as it is; a factor by its levels
+    num <- suppressWarnings(as.numeric(as.character(fac)))
+    if (length(unique(stats::na.omit(num))) > 6 && all(is.finite(num[!is.na(fac) & !(as.character(fac) %in% c("", "NA"))]))) {
+      mm <- matrix(num, ncol = 1, dimnames = list(sa$SampleName, colLabel))
+    } else {
+      fac <- as.factor(fac)
 
-    ## ── 2 · dummy matrix  -----------------------------------------
-    mm <- model.matrix(~ 0 + fac)
-    colnames(mm) <- levels(fac)
-    rownames(mm) <- sa$SampleName
+      ## ── 2 · dummy matrix  -----------------------------------------
+      mm <- model.matrix(~ 0 + fac)
+      colnames(mm) <- levels(fac)
+      rownames(mm) <- sa$SampleName
+    }
 
     ## ── 3 · module eigengenes  ------------------------------------
     expr   <- attr(cem, "expression")
@@ -547,7 +553,7 @@ PlotCEMiTreatmentHeatmap <- function(factorName,
 
     ## ── 4 · correlations  -----------------------------------------
     corMat <- cor(MEs, mm, use = "p")
-    pMat   <- corPvalueStudent(corMat, nSamples = nrow(MEs))
+    pMat   <- corPvalueStudent(corMat, nSamples = sum(stats::complete.cases(mm)))
     textMat <- paste0(formatC(corMat, 2), "\n(",
                       formatC(pMat , 1, format = "e"), ")")
 
