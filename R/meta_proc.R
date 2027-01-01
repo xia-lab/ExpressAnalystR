@@ -556,7 +556,7 @@ ReadOmicsData <- function(fileName) {
       # test NA
       na.inx <- is.na(cls.lbls);
       cls.lbls[na.inx] <- "NA";
-      cls.lbls <- ClearFactorStrings(cls.lbls);
+      cls.nm <- SafeGroupNames(cls.nm); cls.lbls <- ClearFactorStrings(cls.lbls);
       
       meta.info[[cls.nm]] <- cls.lbls;
     }

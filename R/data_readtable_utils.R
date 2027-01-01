@@ -423,7 +423,7 @@ ReadMetaData <- function(metafilename){
   # specific header label (#NAME): whatever the first column is called, treat it
   # as the sample IDs so differently-labelled files still load.
   smpl_nms <- metadata[,1];
-  smpl_var <- colnames(metadata[-1]);
+  smpl_var <- SafeGroupNames(colnames(metadata[-1]));
   # converting to character matrix as duplicate row names not allowed in data frame.
   metadata <-data.frame(lapply(1:ncol(metadata),function(x){
     metadata[,x]=unlist(ClearFactorStrings(metadata[,x]))
@@ -639,7 +639,7 @@ ReadMetaData <- function(metafilename){
         # test NA
         na.inx <- is.na(cls.lbls);
         cls.lbls[na.inx] <- "NA";
-        cls.lbls <- ClearFactorStrings(cls.lbls);
+        cls.nm <- SafeGroupNames(cls.nm); cls.lbls <- ClearFactorStrings(cls.lbls);
         meta.info[[cls.nm]] <- cls.lbls;
       }
     }else{
@@ -675,7 +675,7 @@ ReadMetaData <- function(metafilename){
           # test NA
           na.inx <- is.na(cls.lbls);
           cls.lbls[na.inx] <- "NA";
-          cls.lbls <- ClearFactorStrings(cls.lbls);
+          cls.nm <- SafeGroupNames(cls.nm); cls.lbls <- ClearFactorStrings(cls.lbls);
           meta.info[[cls.nm]] <- cls.lbls;
         }
 
@@ -750,7 +750,7 @@ ReadMetaData <- function(metafilename){
     # First column is the sample-ID column by position (normalized to #NAME above);
     # do not require a specific header label.
     smpl_nm  <- mydata[,1];
-    smpl_var <- colnames(mydata[-1]);
+    smpl_var <- SafeGroupNames(colnames(mydata[-1]));
 
     empt <- remove_empty_cols(mydata)
     mydata <- empt$cleaned
@@ -785,7 +785,7 @@ ReadMetaData <- function(metafilename){
     #Check group label names for spaces and replace with underscore
     meta.info <- data.frame(mydata,check.names=FALSE);
     if(any(grepl("[[:blank:]]", names(meta.info)))){
-      names(meta.info) <- gsub("\\s+","_", names(meta.info));
+      names(meta.info) <- SafeGroupNames(names(meta.info));
       na.msg1 <- c(na.msg1, "Blank spaces in group names are replaced with underscore '_'");
     }
     

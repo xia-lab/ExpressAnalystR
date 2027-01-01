@@ -55,7 +55,7 @@ UpdateSampleInfo<-function(dataName, clsLbl){
 
     # first update the meta info
     cls <- dataSet$meta.info[[clsLbl]];
-    levels(cls) <- class.vec;
+    levels(cls) <- SafeGroupNames(class.vec);
 
     data <- dataSet$data.orig;
     meta.info <- dataSet$meta.info;

@@ -640,6 +640,7 @@ UpdateMetaOrder <- function(dataName="",metacol){
 }
 
 UpdateMetaName <-  function(dataName="",oldvec,newvec){
+  newvec <- SafeGroupNames(newvec);
   if(dataName == "NA"){
     sel.nms <- names(paramSet$mdata.all);
     paramSet <- readSet(paramSet, "paramSet");

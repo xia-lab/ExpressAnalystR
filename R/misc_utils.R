@@ -129,6 +129,31 @@ RemoveDuplicates <- function(data, lvlOpt, quiet=T, paramSet, msgSet){
 # utils to remove from
 # within, leading and trailing spaces
 # remove /
+# The labels of a group column in letters, digits and "_", with two different labels never made one: "+" and a closing "-" are signs with a meaning
+# (HIV+ and HIV-, Ccr2(+/-)) and are written "pos" and "neg"; labels that would still be the same are numbered.
+SafeGroupNames <- function(x){
+  x <- trimws(as.character(x));
+  lab <- sort(unique(x[!is.na(x) & x != ""]), method="radix");
+  if(length(lab) == 0){ return(x); }
+  nm <- enc2utf8(lab);
+  num <- grepl("^[+-]?([0-9]+[.]?[0-9]*|[.][0-9]+)([eE][+-]?[0-9]+)?$", nm);
+  nm <- gsub("[\u2212\u2013\u2014]", "-", nm);
+  nm <- gsub(">=|\u2265", "ge", nm); nm <- gsub("<=|\u2264", "le", nm);
+  nm <- gsub(">", "gt", nm, fixed=TRUE); nm <- gsub("<", "lt", nm, fixed=TRUE);
+  nm <- gsub("(?<![\\s_])[+](?![\\p{L}\\p{N}])|[+]$", "pos", nm, perl=TRUE);
+  nm <- gsub("(?<![\\s_])-(?![\\p{L}\\p{N}])|-$", "neg", nm, perl=TRUE);
+  nm <- gsub("(?<=[0-9])[.](?=[0-9])", "\001", nm, perl=TRUE);
+  nm <- gsub("[^\\p{L}\\p{N}\001]+", "_", nm, perl=TRUE);
+  nm <- gsub("^_+|_+$", "", gsub("\001", ".", nm, fixed=TRUE));
+  num <- num | toupper(lab) %in% c("NA", "N/A", "#N/A", "NAN", ".", "?") | (lab == "-" & !("+" %in% lab));   # a missing value stays one
+  nm[num] <- lab[num];
+  same <- nm == "" | nm %in% nm[duplicated(nm)];
+  nm[same] <- paste0(ifelse(nm[same] == "", "group", nm[same]), "_", ave(seq_along(nm[same]), nm[same], FUN=seq_along));
+  out <- nm[match(x, lab)];
+  out[is.na(out)] <- x[is.na(out)];
+  return(out);
+}
+
 ClearFactorStrings<-function(query){
   suppressWarnings({
   # remove leading and trailing space
@@ -139,7 +164,7 @@ ClearFactorStrings<-function(query){
   if(all(!is.na(num.inx))){
   query<-factor(query, levels= unique(query))
   }else{
-    query <- gsub("[^[:alnum:] ]", "_", query);
+    query <- SafeGroupNames(query);
    query<-factor(query, levels= unique(query))
   }
   })
